@@ -1,0 +1,129 @@
+# Porting
+
+`porting` is a standalone command for tracking and verifying source-code ports.
+It reads inventories, reconciles declarations and plans work. Optional backends
+add syntax-tree discovery, persistent project state and execution-backed
+completion. The command uses the Porting engine from
+[Chiasmus](https://github.com/dsisnero/chiasmus.cr). The app depends on the
+Chiasmus shard; its engine is not copied here and Chiasmus does not depend on
+this app.
+
+## Build
+
+Install Crystal 1.22.3 or later with Shards, then run:
+
+```sh
+git clone https://github.com/dsisnero/porting.git
+cd porting
+shards install --skip-postinstall --skip-executables
+make build
+bin/porting capabilities
+```
+
+On Windows, the executable is `bin/porting.exe`. The default build supports
+`inventory`, `reconcile`, `refresh`, `plan`, and `export`. The parity commands
+`baseline`, `audit`, and `reconcile --typed` need native discovery and SQLite.
+
+To enable additional backends, build with the corresponding flags:
+
+```sh
+make build-full
+bin/porting capabilities
+```
+
+Native discovery requires the tree-sitter runtime and prebuilt language
+grammars. SQLite storage requires the SQLite runtime. Typed extraction needs
+both backends. Process-backed verification requires macOS or glibc Linux.
+Check `capabilities` to see what your binary supports.
+
+For a local grammar bundle, install the tree-sitter CLI and run:
+
+```sh
+make grammars
+```
+
+This builds the pinned languages from `grammars/manifest.json` into `./grammars`,
+which the CLI finds automatically. Release archives include the same bundle.
+
+## Read a project inventory
+
+Save a versioned JSON configuration such as `porting.json` alongside your
+inventory. Paths resolve from the configuration file's directory.
+
+```json
+{
+  "version": 1,
+  "source_root": "vendor/upstream",
+  "target_root": ".",
+  "inventory": {"format": "legacy_tsv", "path": "plans/inventory.tsv"}
+}
+```
+
+```sh
+bin/porting inventory --config porting.json
+```
+
+Commands emit a versioned JSON result on stdout or a versioned error on stderr.
+See the
+[Chiasmus command guide](https://github.com/dsisnero/chiasmus.cr/blob/c6f9f43792e73636fd71c724dbaf89f976e194eb/docs/PORTING-CLI.md)
+for configuration, inventory formats, command requests and workflow examples.
+
+## Run the parity workflow
+
+The parity commands keep the SQLite project store as the live ledger and use a
+generated JSON manifest as the seed and review export:
+
+```sh
+bin/porting baseline --config porting.json --language go \
+  --out plans/inventory/go_baseline.json
+bin/porting import --config porting.json \
+  --baseline plans/inventory/go_baseline.json \
+  --tsv plans/inventory/legacy.tsv \
+  --out plans/inventory/go_baseline.merged.json
+bin/porting initialize --config porting.json --request temp/init.json
+bin/porting audit --config porting.json --language go
+bin/porting reconcile --typed --config porting.json --source-language go
+bin/porting worklist --config porting.json --limit 20
+bin/porting plan --config porting.json
+bin/porting export --config porting.json \
+  --out plans/inventory/go_baseline.json
+```
+
+When the source root also contains vendored, example or generated trees, declare
+the curated set in the config and `audit` only requires rows for those symbols:
+
+```json
+{"workflow": {"planning": {"scope": ["vendor/huh/form.go::function::NewForm"]}}}
+```
+
+Rows outside the scope are reported as a warning, and a scoped id that discovery
+never sees is an error, so a scope cannot silently drift.
+
+`baseline`, `audit` and `reconcile --typed` need native discovery and a grammar
+bundle. Release archives include the pinned bundle under `grammars/` next to the
+binary; set `PORTING_GRAMMAR_DIR` only for a custom bundle. The `porting-parity`
+skill documents the full workflow and ships a verified release resolver:
+[skills/porting-parity](skills/porting-parity/SKILL.md).
+
+## Documentation
+
+- [Architecture](docs/architecture.md) — app/engine boundary and protocol
+- [Development](docs/development.md) — setup, backends, pin management
+- [Coding Guidelines](docs/coding-guidelines.md)
+- [Testing](docs/testing.md)
+- [PR Workflow](docs/pr-workflow.md)
+- [Resuming work](docs/resuming.md)
+- [Skills](skills/README.md) — installable parity workflow
+
+## Development
+
+Run the checks from the repository root:
+
+```sh
+make lint
+make test
+```
+
+`make test` builds `bin/porting` first because the specs execute the binary.
+See [docs/development.md](docs/development.md) for prerequisites, optional
+backend builds, local engine overrides and moving the Chiasmus pin.

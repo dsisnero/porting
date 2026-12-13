@@ -1,0 +1,66 @@
+# Testing
+
+## Philosophy
+
+The specs characterize the command that users run. They build and execute
+`bin/porting` as a subprocess and assert the versioned JSON protocol, exit
+statuses and capability flags. The engine's own unit and integration suite
+lives in the Chiasmus shard; this repository proves the app wires and exposes it
+correctly.
+
+## Running the suite
+
+```bash
+make test
+```
+
+`make test` builds `bin/porting` first, because `spec/porting_spec.cr` executes
+that binary. Running `crystal spec` alone works only after a build.
+
+For optional backends, use the same flags on both commands:
+
+```bash
+shards build porting -Dporting_native -Dporting_sqlite -Dporting_process
+crystal spec -Dporting_native -Dporting_sqlite -Dporting_process
+```
+
+## What is covered
+
+`spec/porting_spec.cr` covers:
+
+- help output naming the `porting` executable;
+- `capabilities` reporting protocol v1, `porting.cli-v1`, the command list,
+  the app commands, and each compiled backend flag;
+- inventory reads with paths resolved from the config file's directory,
+  including the config SHA-256 and provenance format;
+- `export` writing the configured ledger to JSON;
+- the native-only `baseline` command failing with `capability_unavailable` in a
+  core build;
+- propagation of the engine's versioned usage error and exit status 2.
+
+The app commands that need discovery (`baseline`, `audit`, `reconcile --typed`)
+run in CI when `PORTING_GRAMMAR_DIR` is set. The Linux full-backend job builds
+the Go and Crystal grammars from `grammars/manifest.json` and sets the variable,
+so the parity spec exercises baseline, initialize and audit end to end. The
+release workflow builds the complete pinned bundle.
+
+## Writing specs
+
+- Run the binary with `Process.run`, capturing stdout, stderr and the status;
+  the existing `run_porting` helper does this.
+- Use `File.tempname` for project fixtures and clean up in `ensure` with
+  `FileUtils.rm_rf`.
+- Assert the version, command, result fields and exit status exactly. Avoid
+  substring checks where a structured field is available.
+- Backend assertions use compile-time `flag?` so the same spec file passes for
+  default and full builds.
+- Keep fixtures out of the repository tree; `File.tempname` is enough.
+
+## CI matrix
+
+`.github/workflows/ci.yml` runs the suite on Ubuntu, macOS and Windows. The
+core job checks formatting, builds and runs the default specs. Windows also
+builds `-Dporting_process` to prove the unsupported-platform path. Linux
+installs the native and SQLite prerequisites, builds all backends, and runs the
+matching specs. Reproduce a CI failure locally with the same OS and flags
+before changing assertions.
