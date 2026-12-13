@@ -105,8 +105,9 @@ For a large curated ledger, point `scope` at a JSON array instead of inlining it
 Rows outside the scope are reported as a warning, and a scoped id that discovery
 never sees is an error, so a scope cannot silently drift.
 
-`worklist` is code-first: test and namespace rows are inventory work, so it
-skips them unless `--include-tests` is passed.
+`worklist` is code-first: it lists only units the ledger tracks and skips test
+and namespace rows. Pass `--include-tests` to include inventory kinds and
+`--include-untracked` to see discovered symbols that have no ledger row.
 
 `baseline`, `audit` and `reconcile --typed` need native discovery and a grammar
 bundle. Release archives include the pinned bundle under `grammars/` next to the

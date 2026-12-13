@@ -242,7 +242,7 @@ module Porting::App
     options = parse_options(
       args,
       values: %w(--config --report --limit),
-      flags: %w(--include-ported --include-tests),
+      flags: %w(--include-ported --include-tests --include-untracked),
       lists: [] of String,
     )
     config = load_config(options)
@@ -264,6 +264,7 @@ module Porting::App
       document,
       include_ported: options.flags.includes?("--include-ported"),
       include_tests: options.flags.includes?("--include-tests"),
+      include_untracked: options.flags.includes?("--include-untracked"),
     )
     if limit = options.values["--limit"]?.try(&.to_i?)
       units = units.first(limit) if limit > 0

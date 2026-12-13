@@ -15,7 +15,7 @@ module Porting::App::Worklist
   CODE_EXCLUDED_KINDS = Set{"test", "namespace"}
 
   def units(report : JSON::Any, inventory : JSON::Any, include_ported : Bool = false,
-            include_tests : Bool = false) : Array(Unit)
+            include_tests : Bool = false, include_untracked : Bool = false) : Array(Unit)
     recorded = recorded_statuses(inventory)
     result = [] of Unit
     mappings(report).each do |mapping|
@@ -24,6 +24,9 @@ module Porting::App::Worklist
         kind = id.split("::", 3)[1]?
         next if kind && CODE_EXCLUDED_KINDS.includes?(kind)
       end
+      # The ledger is the curated set; a symbol the store does not track is a
+      # discovery detail, not a port unit.
+      next unless include_untracked || recorded.has_key?(id)
       status = mapping["status"]?.try(&.as_s?) || "unknown"
       target = mapping["target_id"]?.try(&.as_s?)
       state = recorded[id]?

@@ -457,6 +457,13 @@ describe "porting worklist code-first filtering" do
         .should contain("src/a_test.go::test::TestA")
       JSON.parse(stdout)["result"]["units"].as_a.map { |unit| unit["id"].as_s }
         .should contain("src/a.go::namespace::inner")
+
+      status, stdout, _stderr = run_porting(
+        ["worklist", "--config", config, "--report", report, "--include-untracked"],
+      )
+      status.should eq(0)
+      JSON.parse(stdout)["result"]["units"].as_a.map { |unit| unit["id"].as_s }
+        .should contain("src/a.go::function::A")
     ensure
       FileUtils.rm_rf(directory)
     end
@@ -475,6 +482,8 @@ describe "porting worklist" do
         kinds:          ["function"],
         rows:           [
           {id: "src/a.go::function::A", subject: {kind: "function", name: "A"},
+           decision: {recorded_status: "missing"}, references: [] of String},
+          {id: "src/b.go::function::B", subject: {kind: "function", name: "B"},
            decision: {recorded_status: "missing"}, references: [] of String},
           {id: "src/c.go::function::C", subject: {kind: "function", name: "C"},
            decision: {recorded_status: "missing"}, references: [] of String},
