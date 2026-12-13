@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "tree_sitter_runtime": "0.26.8",
+  "languages": {
+    "go": {
+      "source": "tree-sitter-go",
+      "repo": "https://github.com/tree-sitter/tree-sitter-go.git",
+      "commit": "2346a3ab1bb3857b48b29d779a1ef9799a248cd7",
+      "subdir": ""
+    },
+    "rust": {
+      "source": "tree-sitter-rust",
+      "repo": "https://github.com/tree-sitter/tree-sitter-rust.git",
+      "commit": "77a3747266f4d621d0757825e6b11edcbf991ca5",
+      "subdir": ""
+    },
+    "java": {
+      "source": "tree-sitter-java",
+      "repo": "https://github.com/tree-sitter/tree-sitter-java.git",
+      "commit": "e10607b45ff745f5f876bfa3e94fbcc6b44bdc11",
+      "subdir": ""
+    },
+    "crystal": {
+      "source": "tree-sitter-crystal",
+      "repo": "https://github.com/crystal-lang-tools/tree-sitter-crystal.git",
+      "commit": "50ca9e6fcfb16a2cbcad59203cfd8ad650e25c49",
+      "subdir": ""
+    },
+    "ruby": {
+      "source": "tree-sitter-ruby",
+      "repo": "https://github.com/tree-sitter/tree-sitter-ruby.git",
+      "commit": "ad907a69da0c8a4f7a943a7fe012712208da6dee",
+      "subdir": ""
+    },
+    "python": {
+      "source": "tree-sitter-python",
+      "repo": "https://github.com/tree-sitter/tree-sitter-python.git",
+      "commit": "26855eabccb19c6abf499fbc5b8dc7cc9ab8bc64",
+      "subdir": ""
+    },
+    "javascript": {
+      "source": "tree-sitter-javascript",
+      "repo": "https://github.com/tree-sitter/tree-sitter-javascript.git",
+      "commit": "58404d8cf191d69f2674a8fd507bd5776f46cb11",
+      "subdir": ""
+    },
+    "typescript": {
+      "source": "tree-sitter-typescript",
+      "repo": "https://github.com/tree-sitter/tree-sitter-typescript.git",
+      "commit": "75b3874edb2dc714fb1fd77a32013d0f8699989f",
+      "subdir": "typescript"
+    },
+    "tsx": {
+      "source": "tree-sitter-typescript",
+      "repo": "https://github.com/tree-sitter/tree-sitter-typescript.git",
+      "commit": "75b3874edb2dc714fb1fd77a32013d0f8699989f",
+      "subdir": "tsx"
+    }
+  }
+}
