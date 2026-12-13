@@ -1,0 +1,2 @@
+# Crystal's format check expects LF, including on Windows.
+* text=auto eol=lf
