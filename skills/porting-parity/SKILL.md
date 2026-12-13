@@ -13,6 +13,10 @@ parity library.
 
 ## Prerequisites
 
+The release resolver needs GitHub CLI (`gh`) and Python 3.10 or later
+(`python3` on POSIX; `py -3`, `python3` or `python` on Windows). It validates
+archive checksums and every cached file against the release manifest.
+
 1. A `porting` binary with native discovery, typed extraction and SQLite:
    `native_discovery`, `typed_extraction` and `sqlite` must be true:
 
@@ -72,12 +76,38 @@ the first three; only `complete` assigns `ported`.
 TypeScript and JavaScript have discovery declarations but no typed adapter.
 `reconcile --typed` falls back to discovery for a side without one, so mappings
 and `plan` work; expect `missing_signature` diagnostics and no callable
-surfaces from that side. A discovery warning about failed test-provider reports
-does not affect declaration rows.
+surfaces from that side. Any incomplete discovery or typed extraction fails
+the command; repair the scan before accepting a baseline or audit.
 
 Read [references/inventory.md](references/inventory.md) for the ledger and
 [references/workflows.md](references/workflows.md) for requests, evidence and
 migrations.
+
+## Crystal Forge integration
+
+Crystal Forge skills route parity inventory, adoption and drift work here.
+If this skill is missing, install it before continuing those tasks:
+
+```bash
+gh skill install dsisnero/porting porting-parity --agent codex --scope user
+```
+
+Select your agent with `--agent` when installing for another tool.
+Use Crystal Forge implementation and Crystal conventions skills as optional
+companions; this skill and the `porting` CLI own parity state and gates.
+For local development, copy this complete directory (including `scripts/`,
+`references/` and `templates/`) to the agent's skills directory. Set
+`PORTING_BIN` to the full local build as shown above; no published release is
+needed for that workflow. Do not replace the CLI with copied parity scripts.
+
+## Declaration identity
+
+Use a full native/SQLite build for a typed workflow. Baseline, audit and typed
+reconciliation share qualified declaration IDs, with engine IDs to distinguish
+overloads. If an engine semantic ID collides, a distinct occurrence suffix
+preserves declarations; those fallback IDs can change when source moves.
+Regenerate and review older native baselines with bare Rust names and use
+reviewed store migrations before adopting the new IDs.
 
 ## Adopt in a repository
 
@@ -126,14 +156,18 @@ migrations.
      --out plans/inventory/<language>_baseline.merged.json
    ```
 
-   `import` matches rows by canonical ID or by `path`/`symbol`, and copies
+   `import` matches exact canonical IDs first, then unambiguous path/symbol
+   matches constrained by kind and owner when supplied. Ambiguous rows remain
+   unmatched; malformed IDs or baselines fail with an input error. It copies
    status, references and notes. Pass `--source-map map.json` to infer refs for
    unreferenced `ported`/`partial` rows, where the map is
    `{"vendor/upstream/foo.go": "src/foo.cr"}`. A `documentation_refs` column
    records `role: documentation` references, which is how a documented
    divergence satisfies the reference requirement without an implementation.
    `import` does not validate references: `audit` will report rows whose old
-   refs were missing or stale.
+   refs were missing or stale. Use a distinct `--out`; the default appends
+   `.merged.json` even for an extensionless baseline. Point the initialize seed
+   at the merged manifest to preserve the imported decisions.
 
 4. Create the store once. The seed path resolves from the config directory:
 
@@ -226,9 +260,9 @@ migrations.
    methods.
 
 6. When behavior and tests are complete, `verify` the checks and `complete`
-   with the evidence. A `warnings` entry in the reconcile result means a file
-   had partial typed extraction; its declarations are omitted, so fix the parse
-   or fall back to discovery for that side.
+   with the evidence. Any incomplete extraction fails the command; fix the
+   parse before accepting the result. Failed reconciliation leaves the config
+   and existing generated files unchanged.
 
 7. Export the ledger so the change is reviewable:
 

@@ -9,6 +9,9 @@ module Porting::App::Manifest
 
   record Item, id : String, kind : String, name : String
 
+  private record TypedItem, item : Item, file : String, short_name : String,
+    signature : String?, declaration_id : String?, occurrence_id : String?
+
   def items(data : JSON::Any, scope : String, include_tests : Bool, kinds : Set(String)) : Array(Item)
     seen = Set(String).new
     result = [] of Item
@@ -66,39 +69,19 @@ module Porting::App::Manifest
   end
 
   def snapshot(data : JSON::Any) : JSON::Any
-    seen = Set(String).new
     document = JSON.build do |json|
       json.object do
         json.field "version", 1
         json.field "entities" do
           json.array do
-            files(data).each do |file|
-              next unless file["status"]?.try(&.as_s?) == "ok"
-
-              (file["declarations"]?.try(&.as_a?) || [] of JSON::Any).each do |declaration|
-                native = declaration["kind"]?.try(&.as_s?) || next
-                kind = Catalog.canonical_kind(native) || next
-                file_name = declaration["file"]?.try(&.as_s?) || next
-                name = declaration["name"]?.try(&.as_s?) || next
-                qualified = declaration["qualified_name"]?.try(&.as_s?) || name
-                identifier = Catalog.id(file_name, kind, qualified)
-                next unless seen.add?(identifier)
-                json.object do
-                  json.field "id", identifier
-                  json.field "name", name
-                  json.field "kind", kind
-                  json.field "file", file_name
-                  if value = declaration["qualified_name"]?.try(&.as_s?)
-                    json.field "qualified_name", value
-                  else
-                    json.field "qualified_name" { json.null }
-                  end
-                  if value = declaration["signature"]?.try(&.as_s?)
-                    json.field "signature", value
-                  else
-                    json.field "signature" { json.null }
-                  end
-                end
+            typed_declarations(data).each do |entry|
+              json.object do
+                json.field "id", entry.item.id
+                json.field "name", entry.short_name
+                json.field "kind", entry.item.kind
+                json.field "file", entry.file
+                json.field "qualified_name", entry.item.name
+                json.field "signature", entry.signature
               end
             end
           end
@@ -107,6 +90,71 @@ module Porting::App::Manifest
       end
     end
     JSON.parse(document)
+  end
+
+  def typed_items(data : JSON::Any, kinds : Set(String)) : Array(Item)
+    typed_declarations(data).map(&.item).select { |item| kinds.includes?(item.kind) }.sort_by!(&.id)
+  end
+
+  private def typed_declarations(data : JSON::Any) : Array(TypedItem)
+    entries = files(data).flat_map do |file|
+      next [] of TypedItem unless file["status"]?.try(&.as_s?) == "ok"
+
+      # Rust native discovery classifies these functions as tests, so keep
+      # them out of the source declaration projection.
+      tests = rust_tests(file)
+      (file["declarations"]?.try(&.as_a?) || [] of JSON::Any).compact_map do |declaration|
+        typed_declaration(declaration, tests)
+      end
+    end
+    name_counts = entries.tally_by(&.item.id)
+    identity_counts = entries.tally_by { |entry| {entry.item.id, entry.declaration_id} }
+    seen = Set(String).new
+    entries.map do |entry|
+      if name_counts[entry.item.id] > 1
+        entry = disambiguate(entry, identity_counts[{entry.item.id, entry.declaration_id}])
+      end
+      unless seen.add?(entry.item.id)
+        raise Porting::CLI::CommandError.new("duplicate_declaration_identity", "Repeated typed declaration ID: #{entry.item.id}", 1)
+      end
+      entry
+    end
+  end
+
+  private def typed_declaration(declaration : JSON::Any, tests : Set(String)) : TypedItem?
+    native = declaration["kind"]?.try(&.as_s?) || return nil
+    kind = Catalog.canonical_kind(native) || return nil
+    path = declaration["file"]?.try(&.as_s?) || return nil
+    name = declaration["name"]?.try(&.as_s?) || return nil
+    qualified = declaration["qualified_name"]?.try(&.as_s?) || name
+    return nil if kind == "function" && tests.includes?(qualified)
+
+    item = Item.new(Catalog.id(path, kind, qualified), kind, qualified)
+    TypedItem.new(item, path, name, declaration["signature"]?.try(&.as_s?),
+      declaration["declaration_id"]?.try(&.as_s?), declaration["occurrence_id"]?.try(&.as_s?))
+  end
+
+  private def disambiguate(entry : TypedItem, count : Int32) : TypedItem
+    item = entry.item
+    # Some adapters supply the same semantic ID for distinct declarations,
+    # such as Java overloads with unmodeled varargs.
+    identity = count == 1 && entry.declaration_id || entry.occurrence_id
+    unless identity
+      raise Porting::CLI::CommandError.new("duplicate_declaration_identity", "Cannot disambiguate typed declaration: #{item.id}", 1)
+    end
+
+    TypedItem.new(Item.new("#{item.id}##{identity}", item.kind, item.name),
+      entry.file, entry.short_name, entry.signature, entry.declaration_id, entry.occurrence_id)
+  end
+
+  private def rust_tests(file : JSON::Any) : Set(String)
+    return Set(String).new unless file["language"]?.try(&.as_s?) == "rust"
+
+    (file["discovery_items"]?.try(&.as_a?) || [] of JSON::Any).compact_map do |item|
+      next unless item["scope"]?.try(&.as_s?) == "test"
+
+      item["name"]?.try(&.as_s?).try(&.gsub("::", "."))
+    end.to_set
   end
 
   # Declarations without a typed adapter. The engine can still match by

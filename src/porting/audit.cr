@@ -42,9 +42,6 @@ module Porting::App::Audit
       warnings << "#{outside} ledger row(s) outside the configured scope" if outside > 0
     end
 
-    untracked = (items.map(&.kind).to_set - kinds).to_a.sort
-    errors << "untracked discovered kinds: #{untracked.join(", ")}" unless untracked.empty?
-
     JSON.parse(JSON.build do |json|
       json.object do
         json.field "ledger", label
@@ -132,9 +129,22 @@ module Porting::App::Audit
       errors << "#{id}: reference missing role, locator or scheme"
       return
     end
-    return unless scheme == "path"
-    return if locator.in?("", "-")
+    if role == "target_symbol" && usable_locator?(locator)
+      return
+    end
+    if !role.in?("implementation", "test", "documentation") || scheme != "path" || !usable_locator?(locator)
+      errors << "#{id}: reference must name an implementation, test or documentation path"
+      return
+    end
 
+    validate_path(id, locator, target_root, errors)
+  end
+
+  private def self.usable_locator?(locator : String) : Bool
+    !locator.blank? && locator != "-"
+  end
+
+  private def self.validate_path(id : String, locator : String, target_root : String, errors : Array(String)) : Nil
     resolved = File.expand_path(locator, target_root)
     separator = File::SEPARATOR.to_s
     prefix = target_root.ends_with?(separator) ? target_root : target_root + separator
@@ -142,6 +152,14 @@ module Porting::App::Audit
       errors << "#{id}: reference escapes target root: #{locator}"
       return
     end
-    errors << "#{id}: reference does not exist: #{locator}" unless File.exists?(resolved)
+    unless File.file?(resolved)
+      errors << "#{id}: reference does not exist or is not a file: #{locator}"
+      return
+    end
+    actual = File.realpath(resolved)
+    root = File.realpath(target_root)
+    unless actual.starts_with?(root + separator)
+      errors << "#{id}: reference escapes target root through a symlink: #{locator}"
+    end
   end
 end

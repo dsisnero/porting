@@ -70,10 +70,10 @@ That is intentional: imported statuses are claims, not evidence.
 TypeScript and JavaScript have tree-sitter declarations but no typed
 extraction adapter. `reconcile --typed` builds a discovery snapshot for that
 side, so matching and `plan` work without typed signatures or callable
-surfaces. Expect `missing_signature` diagnostics from that side. A `warnings`
-entry about failed test-provider reports means declarations completed but the
-test provider did not. A `warnings` entry about partial typed extraction means a
-file was skipped; its declarations are absent from the snapshot.
+surfaces. Expect `missing_signature` diagnostics from that side. Incomplete
+discovery or typed extraction fails the command; repair the scan before using
+its outputs. Failed reconciliation preserves the original config and generated
+files.
 
 ## Ordinary changes
 

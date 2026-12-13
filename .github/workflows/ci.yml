@@ -18,6 +18,10 @@ jobs:
       - uses: crystal-lang/install-crystal@v1
         with:
           crystal: latest
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python scripts/test_release_resolver.py
       - run: shards install --skip-postinstall --skip-executables
       - run: crystal tool format --check src spec
       - run: shards build porting
@@ -47,7 +51,7 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: |
-          crystal run scripts/build_grammars.cr -- --languages go,crystal
+          crystal run scripts/build_grammars.cr -- --languages go,crystal,rust,java
           echo "PORTING_GRAMMAR_DIR=$GITHUB_WORKSPACE/grammars" >> "$GITHUB_ENV"
 
       - name: Test all backends on Linux

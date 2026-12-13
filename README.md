@@ -80,6 +80,7 @@ bin/porting import --config porting.json \
   --baseline plans/inventory/go_baseline.json \
   --tsv plans/inventory/legacy.tsv \
   --out plans/inventory/go_baseline.merged.json
+# Configure initialize to seed from the imported .merged.json when importing.
 bin/porting initialize --config porting.json --request temp/init.json
 bin/porting audit --config porting.json --language go
 bin/porting reconcile --typed --config porting.json --source-language go
@@ -103,7 +104,26 @@ For a large curated ledger, point `scope` at a JSON array instead of inlining it
 ```
 
 Rows outside the scope are reported as a warning, and a scoped id that discovery
-never sees is an error, so a scope cannot silently drift.
+never sees is an error. Every scope must contain nonblank strings and be
+nonempty. File-backed scopes work in audit, reconciliation and planning.
+Typed reconciliation preserves the configured scope unless `--scope` overrides
+it. Audit reuses the include/exclude paths recorded by baseline.
+
+Baseline, audit and typed reconciliation fail if any scanned file cannot be
+parsed or extracted. Failed reconciliation preserves the config and existing
+outputs. Successful reconciliation updates snapshots, report and config after
+the engine validates the staged inputs.
+
+Full builds use the same qualified declaration IDs in baseline, audit and
+typed snapshots. Overloads receive disambiguating engine IDs. When the engine
+only distinguishes occurrences (for example Java variadic overloads), IDs
+include an occurrence suffix and can change when declarations move. Regenerate
+and review older baselines with bare Rust names before using typed
+reconciliation; apply reviewed migrations to an existing store.
+
+`worklist` accepts a raw analyzed/partial reconciliation report or its versioned
+CLI envelope. Invalid reports and nonpositive/noninteger `--limit` values fail
+with a JSON input error.
 
 `worklist` is code-first: it lists only units the ledger tracks and skips test
 and namespace rows. Pass `--include-tests` to include inventory kinds and
@@ -112,7 +132,10 @@ and namespace rows. Pass `--include-tests` to include inventory kinds and
 `baseline`, `audit` and `reconcile --typed` need native discovery and a grammar
 bundle. Release archives include the pinned bundle under `grammars/` next to the
 binary; set `PORTING_GRAMMAR_DIR` only for a custom bundle. The `porting-parity`
-skill documents the full workflow and ships a verified release resolver:
+skill documents the full workflow and ships a verified release resolver. The
+resolver requires GitHub CLI (`gh`) and Python 3.10 or later, verifies cached
+files against the manifest, and publishes fresh cache entries only after
+checksum and manifest verification:
 [skills/porting-parity](skills/porting-parity/SKILL.md).
 
 ## Documentation

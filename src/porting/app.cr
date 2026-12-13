@@ -1,4 +1,6 @@
 require "json"
+require "file_utils"
+require "./publication"
 
 require "chiasmus/porting"
 require "chiasmus/porting/cli"
@@ -67,10 +69,37 @@ module Porting::App
       if args.includes?("--typed")
         typed_reconcile(args.skip(1), output)
       else
-        Porting::CLI.run(args, output, error, program_name: program_name)
+        delegate(args, output, error, program_name)
       end
     else
-      Porting::CLI.run(args, output, error, program_name: program_name)
+      delegate(args, output, error, program_name)
+    end
+  end
+
+  private def self.delegate(args : Array(String), output : IO, error : IO, program_name : String) : Int32
+    index = args.index("--config")
+    return Porting::CLI.run(args, output, error, program_name: program_name) unless index && (path = args[index + 1]?)
+    config_path = File.expand_path(path)
+    config = Porting::CLI::Configuration.load(config_path)
+    scope = configured_scope(config)
+    return Porting::CLI.run(args, output, error, program_name: program_name) unless scope
+    temporary = File.tempname(".porting-config", ".json", dir: File.dirname(config_path))
+    begin
+      document = JSON.parse(File.read(config_path))
+      document["workflow"]["planning"].as_h["scope"] = JSON.parse(scope.to_json)
+      File.write(temporary, document.to_json)
+      forwarded = args.dup
+      forwarded[index + 1] = temporary
+      capture = IO::Memory.new
+      status = Porting::CLI.run(forwarded, capture, error, program_name: program_name)
+      unless capture.empty?
+        envelope = JSON.parse(capture.to_s)
+        envelope.as_h["config_sha256"] = JSON::Any.new(config.fingerprint)
+        output.puts(envelope.to_json)
+      end
+      status
+    ensure
+      File.delete(temporary) if File.exists?(temporary)
     end
   end
 
@@ -117,11 +146,12 @@ module Porting::App
     excludes = options.lists["--exclude"]
 
     data = JSON.parse("null")
+    items = [] of Manifest::Item
     with_scoped_config(config, "source", language, includes, excludes, grammar) do |scoped|
       data = discover(scoped)
+      items = projection_items(scoped, data, language, options.flags.includes?("--include-tests"), kinds)
       nil
     end
-    items = Manifest.items(data, "source", options.flags.includes?("--include-tests"), kinds)
     warnings = discovery_warnings(data)
     scope = JSON.parse({
       "include_paths"    => includes.empty? ? ["."] : includes,
@@ -183,12 +213,19 @@ module Porting::App
     kinds = document_kinds(document)
     includes = options.lists["--include"]
     excludes = options.lists["--exclude"]
+    baseline_scope = document["scope"]?.try(&.as_h?)
+    if includes.empty?
+      includes = baseline_scope.try(&.["include_paths"]?).try(&.as_a?).try { |values| string_scope(values, "baseline include paths", false) } || [] of String
+    end
+    if excludes.empty?
+      excludes = baseline_scope.try(&.["exclude_patterns"]?).try(&.as_a?).try { |values| string_scope(values, "baseline exclude patterns", true) } || [] of String
+    end
 
     items = [] of Manifest::Item
     data = JSON.parse("null")
     with_scoped_config(config, "source", language, includes, excludes, grammar) do |scoped|
       data = discover(scoped)
-      items = Manifest.items(data, "source", options.flags.includes?("--include-tests"), kinds)
+      items = projection_items(scoped, data, language, options.flags.includes?("--include-tests"), kinds)
       nil
     end
     report = Audit.report(document, items, config.target_root, label, discovery_warnings(data),
@@ -221,7 +258,7 @@ module Porting::App
     config = load_config(options)
     baseline = File.expand_path(required(options, "--baseline"))
     tsv = File.expand_path(required(options, "--tsv"))
-    output_path = options.values["--out"]? || baseline.sub(/\.json$/, ".merged.json")
+    output_path = options.values["--out"]? || (baseline.ends_with?(".json") ? baseline.sub(/\.json$/, ".merged.json") : baseline + ".merged.json")
     output_path = File.expand_path(output_path)
     source_map = options.values["--source-map"]?.try { |path| load_source_map(File.expand_path(path)) } ||
                  {} of String => String
@@ -266,8 +303,10 @@ module Porting::App
       include_tests: options.flags.includes?("--include-tests"),
       include_untracked: options.flags.includes?("--include-untracked"),
     )
-    if limit = options.values["--limit"]?.try(&.to_i?)
-      units = units.first(limit) if limit > 0
+    if raw_limit = options.values["--limit"]?
+      limit = raw_limit.to_i?
+      raise Porting::CLI::CommandError.new("usage_error", "--limit must be a positive integer", 2) unless limit && limit > 0
+      units = units.first(limit)
     end
 
     emit_result(output, "worklist", config, JSON.parse({
@@ -322,23 +361,17 @@ module Porting::App
     target_excludes = options.lists["--target-exclude"]
     output_path = File.expand_path(options.values["--out"]? ||
                                    File.join(File.dirname(config_path), "plans", "generated", "parity", source))
-    Dir.mkdir_p(output_path)
+    original_config = File.read(config_path)
 
     source_declarations = declaration_snapshot(config, "source", source, includes, excludes, grammar)
     target_declarations = declaration_snapshot(config, "target", target, target_includes, target_excludes, grammar)
-    source_path = File.join(output_path, "source.entities.json")
-    target_path = File.join(output_path, "target.entities.json")
-    File.write(source_path, source_declarations.document.to_pretty_json + "\n")
-    File.write(target_path, target_declarations.document.to_pretty_json + "\n")
-    warnings = source_declarations.warnings + target_declarations.warnings
-
-    rules = options.values["--rules"]? ||
+    rules = options.values["--rules"]?.try { |path| File.expand_path(path) } ||
             File.join(File.dirname(config_path), "plans", "parity_rules.yml")
-    rules = File.expand_path(rules)
     unless File.file?(rules)
       raise Porting::CLI::CommandError.new("invalid_configuration", "Rules file not found: #{rules}", 2)
     end
     scope = options.lists["--scope"]
+    scope = configured_scope(config) || [] of String if scope.empty?
     if scope.empty?
       inventory = Porting::CLI::InventoryRead.run(config, nil)
       text = inventory["document_json"]?.try(&.as_s?) ||
@@ -347,15 +380,59 @@ module Porting::App
         row["id"]?.try(&.as_s?)
       end
     end
-    update_planning(config_path, source_path, target_path, rules, scope)
-    reloaded = Porting::CLI::Configuration.load(config_path)
-    report = Porting::CLI::Workflow.run("reconcile", reloaded, nil)
-    report_hash = report.as_h
-    report_hash["warnings"] = JSON.parse(warnings.to_json)
-    final_report = JSON.parse(report_hash.to_json)
-    File.write(File.join(output_path, "report.json"), final_report.to_pretty_json + "\n")
-    emit_result(output, "reconcile", reloaded, final_report)
+    string_scope(scope.map { |id| JSON::Any.new(id) }, "planning scope", false)
+    final_report = reconcile_staged(config_path, original_config, output_path, rules, scope,
+      source_declarations, target_declarations)
+    emit_result(output, "reconcile", Porting::CLI::Configuration.load(config_path), final_report)
     0
+  end
+
+  private def self.reconcile_staged(config_path : String, original_config : String, output_path : String,
+                                    rules : String, scope : Array(String), source : DeclarationSnapshot,
+                                    target : DeclarationSnapshot) : JSON::Any
+    staging = File.tempname("porting-reconcile")
+    staged_config = File.tempname(".porting-config", ".json", dir: File.dirname(config_path))
+    begin
+      Dir.mkdir_p(staging)
+      source_path = File.join(staging, "source.entities.json")
+      target_path = File.join(staging, "target.entities.json")
+      File.write(source_path, source.document.to_pretty_json + "\n")
+      File.write(target_path, target.document.to_pretty_json + "\n")
+      File.write(staged_config, original_config)
+      update_planning(staged_config, source_path, target_path, rules, scope)
+      report = Porting::CLI::Workflow.run("reconcile", Porting::CLI::Configuration.load(staged_config), nil)
+      report.as_h["warnings"] = JSON.parse((source.warnings + target.warnings).to_json)
+      final_source = File.join(output_path, "source.entities.json")
+      final_target = File.join(output_path, "target.entities.json")
+      update_planning(staged_config, final_source, final_target, rules, scope)
+      Publication.publish(config_path, original_config, {
+        final_source                          => File.read(source_path),
+        final_target                          => File.read(target_path),
+        File.join(output_path, "report.json") => report.to_pretty_json + "\n",
+        config_path                           => File.read(staged_config),
+      })
+      report
+    ensure
+      FileUtils.rm_rf(staging)
+      File.delete(staged_config) if File.exists?(staged_config)
+    end
+  end
+
+  private def self.projection_items(config : Porting::CLI::Configuration, data : JSON::Any,
+                                    language : String, include_tests : Bool, kinds : Set(String)) : Array(Manifest::Item)
+    {% if flag?(:porting_native) && flag?(:porting_sqlite) %}
+      if Catalog::TYPED_LANGUAGES.includes?(language)
+        items = Manifest.typed_items(typed(config), kinds)
+        if include_tests
+          items.concat(Manifest.items(data, "source", true, kinds).select { |item| item.kind == "test" })
+        end
+        return items.sort_by!(&.id)
+      end
+    {% end %}
+    if Catalog::TYPED_LANGUAGES.includes?(language)
+      raise Porting::CLI::CommandError.new("capability_unavailable", "Baseline and audit for #{language} require -Dporting_sqlite for consistent typed identities", 3)
+    end
+    Manifest.items(data, "source", include_tests, kinds)
   end
 
   private def self.with_scoped_config(config : Porting::CLI::Configuration, side : String, language : String,
@@ -421,16 +498,7 @@ module Porting::App
 
   private def self.discover(config : Porting::CLI::Configuration) : JSON::Any
     {% if flag?(:porting_native) %}
-      begin
-        Porting::CLI::Native.run("discover", config, nil)
-      rescue error : Porting::CLI::CommandError
-        details = error.details
-        if error.code == "discovery_incomplete" && details
-          details
-        else
-          raise error
-        end
-      end
+      Porting::CLI::Native.run("discover", config, nil)
     {% else %}
       raise Porting::CLI::CommandError.new("capability_unavailable", "Discovery requires -Dporting_native", 3)
     {% end %}
@@ -445,16 +513,7 @@ module Porting::App
 
   private def self.typed(config : Porting::CLI::Configuration) : JSON::Any
     {% if flag?(:porting_native) && flag?(:porting_sqlite) %}
-      begin
-        Porting::CLI::Native.run("typed", config, nil)
-      rescue error : Porting::CLI::CommandError
-        details = error.details
-        if error.code == "typed_extraction_incomplete" && details
-          details
-        else
-          raise error
-        end
-      end
+      Porting::CLI::Native.run("typed", config, nil)
     {% else %}
       raise Porting::CLI::CommandError.new(
         "capability_unavailable",
@@ -521,11 +580,11 @@ module Porting::App
     return nil unless raw
 
     if values = raw.as_a?
-      return values.compact_map(&.as_s?)
+      return string_scope(values, "planning scope", false)
     end
 
     path = raw.as_s?
-    return nil unless path
+    raise Porting::CLI::CommandError.new("invalid_scope", "Planning scope must be an array or file path", 2) unless path
     scope_path = config.resolve(path)
     content = begin
       File.read(scope_path)
@@ -544,7 +603,21 @@ module Porting::App
       raise Porting::CLI::CommandError.new("invalid_scope",
         "Planning scope must be a JSON array of source ids: #{scope_path}", 2)
     end
-    values.compact_map(&.as_s?)
+    string_scope(values, "planning scope", false)
+  end
+
+  private def self.string_scope(values : Array(JSON::Any), label : String, allow_empty : Bool) : Array(String)
+    result = values.map do |value|
+      text = value.as_s?
+      if text.nil? || text.blank? || text.includes?('\0')
+        raise Porting::CLI::CommandError.new("invalid_scope", "#{label} must contain nonblank strings", 2)
+      end
+      text
+    end
+    if result.empty? && !allow_empty
+      raise Porting::CLI::CommandError.new("invalid_scope", "#{label} must not be empty", 2)
+    end
+    result
   end
 
   private def self.load_config(options : Options) : Porting::CLI::Configuration

@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -63,9 +63,9 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF
           cmake --build /tmp/tree-sitter-lib/build --config Release
           cmake --install /tmp/tree-sitter-lib/build --prefix /c/tree-sitter
-          echo 'LIB=C:\vcpkg\installed\x64-windows\lib;C:\tree-sitter\lib' >> "$GITHUB_ENV"
+          printf '%s\n' 'LIB=C:\vcpkg\installed\x64-windows\lib;C:\tree-sitter\lib' >> "$GITHUB_ENV"
           echo 'INCLUDE=/c/tree-sitter/include' >> "$GITHUB_ENV"
-          echo 'C:\vcpkg\installed\x64-windows\bin' >> "$GITHUB_PATH"
+          printf '%s\n' 'C:\vcpkg\installed\x64-windows\bin' >> "$GITHUB_PATH"
           cp /c/tree-sitter/lib/tree-sitter.lib "$(dirname "$(command -v crystal)")/../lib/"
 
       - name: Install shards
@@ -89,6 +89,10 @@ jobs:
           if [ "${{ runner.os }}" = "Windows" ]; then
             cp /c/vcpkg/installed/x64-windows/bin/sqlite3.dll dist/
           fi
+
+      - name: Run full-backend specs
+        shell: bash
+        run: crystal spec -Dporting_native -Dporting_sqlite -Dporting_process
 
       - name: Write manifest
         shell: bash
@@ -153,13 +157,45 @@ jobs:
           Path(name + ".sha256").write_text(f"{digest}  {name}\n", encoding="utf-8")
           PY
 
-      - name: Upload release assets
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
+      - name: Smoke test extracted release
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            archive="porting-${PLATFORM}.zip"
+          else
+            archive="porting-${PLATFORM}.tar.gz"
+          fi
+          python scripts/smoke_release.py "$archive" "$GITHUB_REF_NAME" "$PLATFORM"
+
+      - name: Upload tested release assets
+        uses: actions/upload-artifact@v4
         with:
-          files: |
+          name: release-${{ matrix.platform }}
+          path: |
             porting-*.tar.gz
             porting-*.tar.gz.sha256
             porting-*.zip
             porting-*.zip.sha256
+          if-no-files-found: error
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: release-assets
+
+      - name: Publish release assets
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-assets/*
+          fail_on_unmatched_files: true
           generate_release_notes: true

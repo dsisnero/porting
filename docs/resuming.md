@@ -49,6 +49,14 @@ git -C ../chiasmus.cr rev-parse HEAD 2>/dev/null || true
 `shard.lock` records the commit that `lib/chiasmus` was installed from. If it
 differs from `shard.yml`, run `make install` before trusting the baseline.
 
+## Verification hardening
+
+The app now validates imports and scope inputs, shares typed declaration IDs
+between baseline/audit/reconciliation, rejects incomplete scans, stages
+reconciliation before publication, and verifies resolver cache contents.
+See [Testing](testing.md) for the regression and extracted-release gates.
+The Chiasmus pin is unchanged; older bare-name baselines need reviewed migration.
+
 ## 4. Pick the next change
 
 Read the relevant part of the pinned engine under

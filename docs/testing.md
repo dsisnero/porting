@@ -64,3 +64,20 @@ builds `-Dporting_process` to prove the unsupported-platform path. Linux
 installs the native and SQLite prerequisites, builds all backends, and runs the
 matching specs. Reproduce a CI failure locally with the same OS and flags
 before changing assertions.
+
+## Correctness regressions
+
+The app regression specs exercise import kind/owner ambiguity, malformed input,
+report envelopes, scope validation, failed extraction, reference placeholders,
+Rust qualified identities, Java overloads and reconciliation publication.
+The full native suite needs Go, Crystal, Rust and Java grammars.
+
+```sh
+python3 scripts/test_release_resolver.py
+actionlint .github/workflows/ci.yml .github/workflows/release.yml
+```
+
+Resolver fixtures run without network access. The release workflow runs full
+specs and `scripts/smoke_release.py` against a freshly extracted archive before
+allowing the final publication job. Cross-platform runtime validation happens
+on the matching CI runners.

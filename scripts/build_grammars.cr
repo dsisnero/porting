@@ -22,7 +22,6 @@ module BuildGrammars
     output_dir = File.join(root, "grammars")
     source_dir = File.join(root, "temp", "grammars-src")
     only = nil
-    force = false
     index = 0
     while index < argv.size
       case argv[index]
@@ -39,7 +38,7 @@ module BuildGrammars
         only = argv[index + 1].split(',').map(&.strip).reject(&.empty?)
         index += 2
       when "--force"
-        force = true
+        # Kept for callers of the old CLI. Every invocation rebuilds.
         index += 1
       else
         raise "Unknown argument: #{argv[index]}"
@@ -56,7 +55,14 @@ module BuildGrammars
     FileUtils.mkdir_p(source_dir)
 
     sources = {} of String => Entry
-    entries.each { |entry| sources[entry.source] ||= entry }
+    entries.each do |entry|
+      if previous = sources[entry.source]?
+        unless previous.repo == entry.repo && previous.commit == entry.commit
+          raise "Conflicting repository or commit for grammar source #{entry.source}"
+        end
+      end
+      sources[entry.source] = entry
+    end
     sources.each_value do |entry|
       directory = File.join(source_dir, entry.source)
       checkout(directory, entry.repo, entry.commit)
@@ -68,10 +74,7 @@ module BuildGrammars
       raise "Grammar source missing: #{compile_dir}" unless Dir.exists?(compile_dir)
 
       output = File.join(output_dir, "libtree-sitter-#{entry.language}.#{LIBRARY_EXTENSION}")
-      next if File.exists?(output) && !force
-
-      compile(entry.language, compile_dir, output)
-      raise "Grammar build did not produce #{output}" unless File.file?(output)
+      build_output(entry.language, compile_dir, output)
       puts "built #{entry.language} -> #{output}"
     end
 
@@ -105,6 +108,7 @@ module BuildGrammars
   private def self.checkout(directory : String, repo : String, commit : String) : Nil
     strip_sidecars(directory)
     if Dir.exists?(File.join(directory, ".git"))
+      run("git", ["remote", "set-url", "origin", repo], directory)
       current = capture("git", ["rev-parse", "HEAD"], directory).strip
       return if current == commit
     else
@@ -115,7 +119,7 @@ module BuildGrammars
 
     fetched = run("git", ["fetch", "--depth", "1", "origin", commit], directory, check: false)
     run("git", ["fetch", "origin"], directory) unless fetched
-    run("git", ["checkout", "-q", "FETCH_HEAD"], directory)
+    run("git", ["checkout", "-q", "--detach", commit], directory)
     actual = capture("git", ["rev-parse", "HEAD"], directory).strip
     raise "Checked out #{actual}, expected #{commit} for #{repo}" unless actual == commit
   end
@@ -123,6 +127,17 @@ module BuildGrammars
   private def self.strip_sidecars(directory : String) : Nil
     Dir.glob(File.join(directory, ".git", "**", "._*")).each do |path|
       File.delete(path) if File.file?(path)
+    end
+  end
+
+  private def self.build_output(language : String, directory : String, output : String) : Nil
+    temporary = File.tempname(".grammar-", File.extname(output), dir: File.dirname(output))
+    begin
+      compile(language, directory, temporary)
+      raise "Grammar build did not produce #{output}" unless File.file?(temporary)
+      File.rename(temporary, output)
+    ensure
+      File.delete(temporary) if File.exists?(temporary)
     end
   end
 

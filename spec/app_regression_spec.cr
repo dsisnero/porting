@@ -1,0 +1,183 @@
+require "./spec_helper"
+require "file_utils"
+
+module AppRegression
+  def self.run(root : String, *arguments : String)
+    name = {% if flag?(:win32) %} "porting.exe" {% else %} "porting" {% end %}
+    stdout = IO::Memory.new
+    stderr = IO::Memory.new
+    status = Process.run(File.expand_path("../bin/#{name}", __DIR__),
+      arguments.to_a + ["--config", File.join(root, "porting.json")], chdir: root, output: stdout, error: stderr)
+    {status.exit_code, stdout.to_s, stderr.to_s}
+  end
+
+  def self.fixture(& : String ->)
+    root = File.tempname("app-regression")
+    begin
+      Dir.mkdir_p(File.join(root, "source"))
+      Dir.mkdir_p(File.join(root, "target"))
+      File.write(File.join(root, "source", "good.go"), "package demo\nfunc Good() {}\n")
+      File.write(File.join(root, "target", "main.cr"), "def good\nend\n")
+      File.write(File.join(root, "porting.json"), {
+        version: 1, source_root: "source", target_root: "target",
+        inventory: {format: "json", path: "baseline.json"},
+      }.to_json)
+      yield root
+    ensure
+      FileUtils.rm_rf(root)
+    end
+  end
+end
+
+describe "app validation regressions" do
+  it "rejects invalid worklist limits with JSON usage errors" do
+    AppRegression.fixture do |root|
+      File.write(File.join(root, "baseline.json"), {schema_version: 1, kinds: ["function"], rows: [] of String}.to_json)
+      File.write(File.join(root, "report.json"), {status: "partial", mappings: [] of String}.to_json)
+      ["oops", "0", "-1"].each do |limit|
+        status, stdout, stderr = AppRegression.run(root, "worklist", "--report", "report.json", "--limit", limit)
+        status.should eq(2)
+        stdout.should be_empty
+        JSON.parse(stderr)["error"]["code"].as_s.should eq("usage_error")
+      end
+    end
+  end
+
+  it "does not overwrite extensionless import input by default" do
+    AppRegression.fixture do |root|
+      original = {schema_version: 1, kinds: ["function"], rows: [] of String}.to_json
+      File.write(File.join(root, "baseline"), original)
+      File.write(File.join(root, "ledger.tsv"), "id\tstatus\n")
+      status, _, stderr = AppRegression.run(root, "import", "--baseline", "baseline", "--tsv", "ledger.tsv")
+      status.should eq(0), stderr
+      File.read(File.join(root, "baseline")).should eq(original)
+      File.file?(File.join(root, "baseline.merged.json")).should be_true
+    end
+  end
+end
+
+{% if flag?(:porting_native) && flag?(:porting_sqlite) %}
+  describe "native audit and reconciliation regressions" do
+    it "fails closed on source syntax errors without publishing a partial baseline" do
+      AppRegression.fixture do |root|
+        File.write(File.join(root, "source", "bad.go"), "package demo\nfunc Lost( {\n")
+        status, stdout, stderr = AppRegression.run(root, "baseline", "--language", "go", "--out", "baseline.json")
+        status.should eq(1)
+        stdout.should be_empty
+        JSON.parse(stderr)["error"]["code"].as_s.should eq("discovery_incomplete")
+        File.exists?(File.join(root, "baseline.json")).should be_false
+      end
+    end
+
+    it "rejects placeholder references and malformed scopes" do
+      AppRegression.fixture do |root|
+        status, _, stderr = AppRegression.run(root, "baseline", "--language", "go", "--out", "baseline.json")
+        status.should eq(0), stderr
+        path = File.join(root, "baseline.json")
+        baseline = JSON.parse(File.read(path))
+        row = baseline["rows"].as_a.first
+        row["decision"].as_h["recorded_status"] = JSON::Any.new("ported")
+        row.as_h["references"] = JSON.parse([{role: "implementation", scheme: "path", locator: "-"}].to_json)
+        File.write(path, baseline.to_json)
+        status, stdout, stderr = AppRegression.run(root, "audit", "--language", "go")
+        status.should eq(1)
+        stdout.should be_empty
+        JSON.parse(stderr)["error"]["code"].as_s.should eq("audit_failed")
+        config_path = File.join(root, "porting.json")
+        config = JSON.parse(File.read(config_path))
+        config.as_h["workflow"] = JSON.parse({planning: {scope: [123]}}.to_json)
+        File.write(config_path, config.to_json)
+        status, _, stderr = AppRegression.run(root, "audit", "--language", "go")
+        status.should eq(2)
+        JSON.parse(stderr)["error"]["code"].as_s.should eq("invalid_scope")
+      end
+    end
+
+    it "preserves configured scope and leaves config and outputs unchanged on failed reconciliation" do
+      AppRegression.fixture do |root|
+        status, _, stderr = AppRegression.run(root, "baseline", "--language", "go", "--out", "baseline.json")
+        status.should eq(0), stderr
+        id = JSON.parse(File.read(File.join(root, "baseline.json")))["rows"].as_a.first["id"].as_s
+        File.write(File.join(root, "scope.json"), [id].to_json)
+        config_path = File.join(root, "porting.json")
+        config = JSON.parse(File.read(config_path))
+        config.as_h["workflow"] = JSON.parse({planning: {scope: "scope.json"}}.to_json)
+        File.write(config_path, config.to_json)
+        original = File.read(config_path)
+        File.write(File.join(root, "rules.yml"), "invalid: [\n")
+        status, stdout, stderr = AppRegression.run(root, "reconcile", "--typed", "--source-language", "go", "--rules", "rules.yml", "--out", "generated")
+        status.should eq(2)
+        stdout.should be_empty
+        JSON.parse(stderr)["error"]["code"].as_s.should eq("invalid_workflow_input")
+        File.read(config_path).should eq(original)
+        File.exists?(File.join(root, "generated")).should be_false
+        File.write(File.join(root, "rules.yml"), "version: 1\n")
+        status, _, stderr = AppRegression.run(root, "reconcile", "--typed", "--source-language", "go", "--rules", "rules.yml", "--out", "generated")
+        status.should eq(0), stderr
+        JSON.parse(File.read(config_path))["workflow"]["planning"]["scope"].as_a.map(&.as_s).should eq([id])
+        File.file?(File.join(root, "generated", "report.json")).should be_true
+        status, _, stderr = AppRegression.run(root, "worklist")
+        status.should eq(0), stderr
+      end
+    end
+
+    it "restores existing generated files when publication fails" do
+      AppRegression.fixture do |root|
+        status, _, stderr = AppRegression.run(root, "baseline", "--language", "go", "--out", "baseline.json")
+        status.should eq(0), stderr
+        File.write(File.join(root, "rules.yml"), "version: 1\n")
+        config = File.join(root, "porting.json")
+        original = File.read(config)
+        generated = File.join(root, "generated")
+        Dir.mkdir_p(File.join(generated, "target.entities.json"))
+        File.write(File.join(generated, "source.entities.json"), "original source")
+        File.write(File.join(generated, "report.json"), "original report")
+        status, stdout, stderr = AppRegression.run(root, "reconcile", "--typed", "--source-language", "go", "--rules", "rules.yml", "--out", "generated")
+        status.should eq(1)
+        stdout.should be_empty
+        JSON.parse(stderr)["error"]["code"].as_s.should eq("io_error")
+        File.read(config).should eq(original)
+        File.read(File.join(generated, "source.entities.json")).should eq("original source")
+        File.read(File.join(generated, "report.json")).should eq("original report")
+      end
+    end
+
+    it "normalizes file-backed planning scope without changing config or input fingerprint" do
+      AppRegression.fixture do |root|
+        status, _, stderr = AppRegression.run(root, "baseline", "--language", "go", "--out", "baseline.json")
+        status.should eq(0), stderr
+        File.write(File.join(root, "rules.yml"), "version: 1\n")
+        status, _, stderr = AppRegression.run(root, "reconcile", "--typed", "--source-language", "go", "--rules", "rules.yml", "--out", "generated")
+        status.should eq(0), stderr
+        config_path = File.join(root, "porting.json")
+        document = JSON.parse(File.read(config_path))
+        scope = document["workflow"]["planning"]["scope"]
+        File.write(File.join(root, "scope.json"), scope.to_json)
+        inline_status, inline_stdout, inline_stderr = AppRegression.run(root, "plan")
+        document["workflow"]["planning"].as_h["scope"] = JSON::Any.new("scope.json")
+        File.write(config_path, document.to_json)
+        original = File.read(config_path)
+        file_status, file_stdout, file_stderr = AppRegression.run(root, "plan")
+        file_status.should eq(inline_status)
+        if file_status == 0
+          JSON.parse(file_stdout)["result"].should eq(JSON.parse(inline_stdout)["result"])
+          JSON.parse(file_stdout)["config_sha256"].as_s.should eq(Digest::SHA256.hexdigest(original))
+        else
+          JSON.parse(file_stderr)["error"]["code"].should eq(JSON.parse(inline_stderr)["error"]["code"])
+          file_stderr.should_not contain("String to Array")
+        end
+        File.read(config_path).should eq(original)
+      end
+    end
+
+    it "reuses the source include and exclude paths saved by baseline" do
+      AppRegression.fixture do |root|
+        File.write(File.join(root, "source", "other.go"), "package demo\nfunc Other() {}\n")
+        status, _, stderr = AppRegression.run(root, "baseline", "--language", "go", "--include", "good.go", "--out", "baseline.json")
+        status.should eq(0), stderr
+        status, _, stderr = AppRegression.run(root, "audit", "--language", "go")
+        status.should eq(0), stderr
+      end
+    end
+  end
+{% end %}

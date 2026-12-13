@@ -69,8 +69,10 @@ Dropped: `package`, `field`, `params`, `return_type`, `definition.*`,
 ## IDs and names
 
 An ID is `{file}::{canonical_kind}::{name}`, where `name` is the discovery name
-(`Counter.Increment` for a Go method). It is an opaque exact key; do not parse
-it to infer status.
+or typed qualified name (`Counter.Increment` for a Go method).
+Overloads include engine declaration IDs; indistinguishable semantic IDs use occurrence
+IDs that can change when the declaration moves. An ID is an opaque exact key;
+do not parse it to infer status.
 
 `subject.name` is the fallback identity when reconciliation cannot match an
 exact ID. The baseline writes the discovery name there, which is what makes Go
@@ -96,10 +98,14 @@ repository files and a locator relative to `target_root`.
 
 - `role: implementation` — the Crystal file or symbol that ports the source.
 - `role: test` — a spec or fixture.
+- `role: documentation` — a file documenting an intentional divergence.
 - `role: target_symbol` — an exact target identity when it differs from the
   file path.
 
-The check requires at least one reference for `ported` and `partial`, rejects
+The check requires at least one nonplaceholder reference for `ported` and
+`partial`. Implementation, test and documentation references must be files.
+Target-symbol references carry a nonblank identity; the engine validates their
+execution/completion meaning. Audit rejects
 paths that escape `target_root`, and rejects missing paths. Line anchors are
 advisory; reference the file, not a line range.
 
@@ -113,8 +119,8 @@ advisory; reference the file, not a line range.
 - a ledger row is no longer discovered (resolve it with `refresh`/`migrate`);
 - a reference does not exist.
 
-It also fails when discovery reports a canonical kind outside `kinds`; widen the
-declared kinds and regenerate the baseline instead of ignoring it.
+The declared `kinds` deliberately selects the tracked set. Other kinds are
+outside that set; widen it and regenerate the baseline to start tracking them.
 
 Pass `--include-tests` to `baseline` and `audit` to add test-scoped discovery
 items as `test` rows. Use `--kinds` to narrow the tracked canonical set;

@@ -10,6 +10,8 @@ module Porting::App::Worklist
   record Unit, id : String, priority : Int32, mapping_status : String,
     target_id : String?, recorded_status : String?, reasons : Array(String)
 
+  private record Mapping, source_id : String, status : String, target_id : String?
+
   # Structural gaps, code first. Test and namespace rows are inventory work,
   # not port units, so they are only listed when explicitly requested.
   CODE_EXCLUDED_KINDS = Set{"test", "namespace"}
@@ -19,7 +21,7 @@ module Porting::App::Worklist
     recorded = recorded_statuses(inventory)
     result = [] of Unit
     mappings(report).each do |mapping|
-      id = mapping["source_id"]?.try(&.as_s?) || next
+      id = mapping.source_id
       unless include_tests
         kind = id.split("::", 3)[1]?
         next if kind && CODE_EXCLUDED_KINDS.includes?(kind)
@@ -27,17 +29,56 @@ module Porting::App::Worklist
       # The ledger is the curated set; a symbol the store does not track is a
       # discovery detail, not a port unit.
       next unless include_untracked || recorded.has_key?(id)
-      status = mapping["status"]?.try(&.as_s?) || "unknown"
-      target = mapping["target_id"]?.try(&.as_s?)
       state = recorded[id]?
-      outcome = priority_for(status, state, include_ported) || next
-      result << Unit.new(id, outcome[0], status, target, state, outcome[1])
+      outcome = priority_for(mapping.status, state, include_ported) || next
+      result << Unit.new(id, outcome[0], mapping.status, mapping.target_id, state, outcome[1])
     end
     result.sort_by! { |unit| {unit.priority, unit.id} }
   end
 
-  private def self.mappings(report : JSON::Any) : Array(JSON::Any)
-    report["mappings"]?.try(&.as_a?) || [] of JSON::Any
+  private def self.mappings(report : JSON::Any) : Array(Mapping)
+    fields = report.as_h? || invalid_report("Expected a reconciliation report object")
+    if fields.has_key?("command") || fields.has_key?("result")
+      fields = reconciliation_result(fields)
+    end
+    status = fields["status"]?.try(&.as_s?)
+    invalid_report("Expected an analyzed or partial reconciliation report") unless status.in?("analyzed", "partial")
+
+    rows = fields["mappings"]?.try(&.as_a?) || invalid_report("Reconciliation report is missing its mappings array")
+    rows.map_with_index { |row, index| mapping(row, index) }
+  end
+
+  private def self.reconciliation_result(fields : Hash(String, JSON::Any)) : Hash(String, JSON::Any)
+    unless fields["command"]?.try(&.as_s?) == "reconcile" && fields["version"]?.try(&.as_i?) == Porting::CLI::VERSION
+      invalid_report("Expected a version #{Porting::CLI::VERSION} reconcile result envelope")
+    end
+    fields["result"]?.try(&.as_h?) || invalid_report("Reconcile envelope is missing its result object")
+  end
+
+  private def self.mapping(row : JSON::Any, index : Int32) : Mapping
+    entry = row.as_h? || invalid_report("mappings[#{index}] must be an object")
+    source = entry["source_id"]?.try(&.as_s?)
+    invalid_report("mappings[#{index}].source_id must be a nonempty string") if source.nil? || source.blank?
+    status = entry["status"]?.try(&.as_s?)
+    unless status && Porting::Reconciliation::STATUSES.includes?(status)
+      invalid_report("mappings[#{index}].status is not a known mapping status")
+    end
+    Mapping.new(source, status, target_id(entry["target_id"]?, status, index))
+  end
+
+  private def self.target_id(raw : JSON::Any?, status : String, index : Int32) : String?
+    if raw.nil? || raw.raw.nil?
+      invalid_report("mappings[#{index}].target_id is required for a match") if status == "matched"
+      return nil
+    end
+
+    target = raw.as_s?
+    invalid_report("mappings[#{index}].target_id must be a nonempty string or null") if target.nil? || target.blank?
+    target
+  end
+
+  private def self.invalid_report(message : String) : NoReturn
+    raise Porting::CLI::CommandError.new("invalid_report", message, 2)
   end
 
   private def self.recorded_statuses(inventory : JSON::Any) : Hash(String, String)
