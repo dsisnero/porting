@@ -105,6 +105,9 @@ For a large curated ledger, point `scope` at a JSON array instead of inlining it
 Rows outside the scope are reported as a warning, and a scoped id that discovery
 never sees is an error, so a scope cannot silently drift.
 
+`worklist` is code-first: test and namespace rows are inventory work, so it
+skips them unless `--include-tests` is passed.
+
 `baseline`, `audit` and `reconcile --typed` need native discovery and a grammar
 bundle. Release archives include the pinned bundle under `grammars/` next to the
 binary; set `PORTING_GRAMMAR_DIR` only for a custom bundle. The `porting-parity`

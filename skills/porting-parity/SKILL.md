@@ -195,7 +195,8 @@ migrations.
 1. Read the ledger: `"$PORTING_BIN" inventory --config porting.json`.
 
 2. Pick the next unit from `worklist` (structural gaps) or `plan` (when
-   completion assessments are configured):
+   completion assessments are configured). `worklist` is code-first and omits
+   test and namespace rows unless you pass `--include-tests`:
 
    ```bash
    "$PORTING_BIN" worklist --config porting.json --limit 20

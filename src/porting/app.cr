@@ -242,7 +242,7 @@ module Porting::App
     options = parse_options(
       args,
       values: %w(--config --report --limit),
-      flags: %w(--include-ported),
+      flags: %w(--include-ported --include-tests),
       lists: [] of String,
     )
     config = load_config(options)
@@ -259,7 +259,12 @@ module Porting::App
     ledger = Porting::CLI::InventoryRead.run(config, nil)
     document = JSON.parse(ledger["document_json"]?.try(&.as_s?) ||
                           raise Porting::CLI::CommandError.new("invalid_inventory", "Inventory returned no document", 1))
-    units = Porting::App::Worklist.units(report, document, options.flags.includes?("--include-ported"))
+    units = Porting::App::Worklist.units(
+      report,
+      document,
+      include_ported: options.flags.includes?("--include-ported"),
+      include_tests: options.flags.includes?("--include-tests"),
+    )
     if limit = options.values["--limit"]?.try(&.to_i?)
       units = units.first(limit) if limit > 0
     end

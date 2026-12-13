@@ -10,11 +10,20 @@ module Porting::App::Worklist
   record Unit, id : String, priority : Int32, mapping_status : String,
     target_id : String?, recorded_status : String?, reasons : Array(String)
 
-  def units(report : JSON::Any, inventory : JSON::Any, include_ported : Bool = false) : Array(Unit)
+  # Structural gaps, code first. Test and namespace rows are inventory work,
+  # not port units, so they are only listed when explicitly requested.
+  CODE_EXCLUDED_KINDS = Set{"test", "namespace"}
+
+  def units(report : JSON::Any, inventory : JSON::Any, include_ported : Bool = false,
+            include_tests : Bool = false) : Array(Unit)
     recorded = recorded_statuses(inventory)
     result = [] of Unit
     mappings(report).each do |mapping|
       id = mapping["source_id"]?.try(&.as_s?) || next
+      unless include_tests
+        kind = id.split("::", 3)[1]?
+        next if kind && CODE_EXCLUDED_KINDS.includes?(kind)
+      end
       status = mapping["status"]?.try(&.as_s?) || "unknown"
       target = mapping["target_id"]?.try(&.as_s?)
       state = recorded[id]?

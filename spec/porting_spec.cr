@@ -404,6 +404,65 @@ describe "porting import documentation references" do
   end
 end
 
+describe "porting worklist code-first filtering" do
+  it "skips tests and namespaces unless they are requested" do
+    directory = File.tempname("porting-worklist-kinds-spec")
+    begin
+      project = File.join(directory, "project")
+      Dir.mkdir_p(File.join(project, "plans", "inventory"))
+      inventory = File.join(project, "plans", "inventory", "go.json")
+      File.write(inventory, {
+        schema_version: 1,
+        kinds:          ["function", "test", "namespace"],
+        rows:           [
+          {id: "src/a.go::function::A", subject: {kind: "function", name: "A"},
+           decision: {recorded_status: "missing"}, references: [] of String},
+          {id: "src/a_test.go::test::TestA", subject: {kind: "test", name: "TestA"},
+           decision: {recorded_status: "missing"}, references: [] of String},
+          {id: "src/a.go::namespace::inner", subject: {kind: "namespace", name: "inner"},
+           decision: {recorded_status: "missing"}, references: [] of String},
+        ],
+      }.to_json)
+      report = File.join(project, "report.json")
+      File.write(report, {
+        status:   "partial",
+        mappings: [
+          {source_id: "src/a.go::function::A", status: "unmapped_source", target_id: nil},
+          {source_id: "src/a_test.go::test::TestA", status: "unmapped_source", target_id: nil},
+          {source_id: "src/a.go::namespace::inner", status: "unmapped_source", target_id: nil},
+        ],
+        diagnostics: [] of String,
+      }.to_json)
+      config = File.join(project, "porting.json")
+      File.write(config, {
+        version:     1,
+        source_root: ".",
+        target_root: ".",
+        inventory:   {format: "json", path: "plans/inventory/go.json"},
+      }.to_json)
+
+      status, stdout, stderr = run_porting(
+        ["worklist", "--config", config, "--report", report],
+      )
+      status.should eq(0)
+      stderr.should be_empty
+      JSON.parse(stdout)["result"]["units"].as_a.map { |unit| unit["id"].as_s }
+        .should eq(["src/a.go::function::A"])
+
+      status, stdout, _stderr = run_porting(
+        ["worklist", "--config", config, "--report", report, "--include-tests"],
+      )
+      status.should eq(0)
+      JSON.parse(stdout)["result"]["units"].as_a.map { |unit| unit["id"].as_s }
+        .should contain("src/a_test.go::test::TestA")
+      JSON.parse(stdout)["result"]["units"].as_a.map { |unit| unit["id"].as_s }
+        .should contain("src/a.go::namespace::inner")
+    ensure
+      FileUtils.rm_rf(directory)
+    end
+  end
+end
+
 describe "porting worklist" do
   it "prioritizes structural gaps without completion assessments" do
     directory = File.tempname("porting-worklist-spec")
