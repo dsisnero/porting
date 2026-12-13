@@ -1,0 +1,57 @@
+name: CLI checks
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: crystal-lang/install-crystal@v1
+        with:
+          crystal: latest
+      - run: shards install --skip-postinstall --skip-executables
+      - run: crystal tool format --check src spec
+      - run: shards build porting
+      - run: crystal spec
+      - name: Test unsupported Windows process verification
+        if: runner.os == 'Windows'
+        run: |
+          shards build porting -Dporting_process
+          crystal spec -Dporting_process
+      - name: Install Linux backend libraries
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libsqlite3-dev libssl-dev
+          git clone --depth 1 --branch v0.26.8 https://github.com/tree-sitter/tree-sitter.git "$RUNNER_TEMP/tree-sitter-runtime"
+          make -C "$RUNNER_TEMP/tree-sitter-runtime"
+          sudo make -C "$RUNNER_TEMP/tree-sitter-runtime" install
+          sudo ldconfig
+      - name: Install tree-sitter CLI
+        if: runner.os == 'Linux'
+        uses: baptiste0928/cargo-install@v3
+        with:
+          crate: tree-sitter-cli
+
+      - name: Build grammar bundle
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          crystal run scripts/build_grammars.cr -- --languages go,crystal
+          echo "PORTING_GRAMMAR_DIR=$GITHUB_WORKSPACE/grammars" >> "$GITHUB_ENV"
+
+      - name: Test all backends on Linux
+        if: runner.os == 'Linux'
+        run: |
+          shards build porting -Dporting_native -Dporting_sqlite -Dporting_process
+          crystal spec -Dporting_native -Dporting_sqlite -Dporting_process

@@ -1,0 +1,165 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-14, platform: darwin-aarch64, ext: "" }
+          - { os: macos-15-intel, platform: darwin-x86_64, ext: "" }
+          - { os: ubuntu-latest, platform: linux-x86_64, ext: "" }
+          - { os: windows-latest, platform: windows-x86_64, ext: ".exe" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: crystal-lang/install-crystal@v1
+        with:
+          crystal: latest
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install tree-sitter CLI
+        uses: baptiste0928/cargo-install@v3
+        with:
+          crate: tree-sitter-cli
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libsqlite3-dev libssl-dev
+          git clone --depth 1 --branch v0.26.8 \
+            https://github.com/tree-sitter/tree-sitter.git "$RUNNER_TEMP/tree-sitter-runtime"
+          make -C "$RUNNER_TEMP/tree-sitter-runtime"
+          sudo make -C "$RUNNER_TEMP/tree-sitter-runtime" install
+          sudo ldconfig
+
+      - name: Install macOS dependencies
+        if: runner.os == 'macOS'
+        run: brew install pkg-config tree-sitter openssl
+
+      - name: Install Windows dependencies
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          vcpkg install sqlite3:x64-windows
+          git clone --depth 1 --branch v0.26.8 \
+            https://github.com/tree-sitter/tree-sitter.git /tmp/tree-sitter-lib
+          cmake -S /tmp/tree-sitter-lib -B /tmp/tree-sitter-lib/build \
+            -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF
+          cmake --build /tmp/tree-sitter-lib/build --config Release
+          cmake --install /tmp/tree-sitter-lib/build --prefix /c/tree-sitter
+          echo 'LIB=C:\vcpkg\installed\x64-windows\lib;C:\tree-sitter\lib' >> "$GITHUB_ENV"
+          echo 'INCLUDE=/c/tree-sitter/include' >> "$GITHUB_ENV"
+          echo 'C:\vcpkg\installed\x64-windows\bin' >> "$GITHUB_PATH"
+          cp /c/tree-sitter/lib/tree-sitter.lib "$(dirname "$(command -v crystal)")/../lib/"
+
+      - name: Install shards
+        run: shards install --skip-postinstall --skip-executables
+
+      - name: Build grammar bundle
+        shell: bash
+        run: |
+          crystal run scripts/build_grammars.cr -- --out grammars \
+            --source-dir temp/grammars-src
+
+      - name: Build porting
+        shell: bash
+        run: |
+          mkdir -p bin dist
+          crystal build --release \
+            -Dporting_native -Dporting_sqlite -Dporting_process \
+            -o "bin/porting${{ matrix.ext }}" src/porting_cli.cr
+          cp "bin/porting${{ matrix.ext }}" dist/
+          cp -R grammars dist/grammars
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            cp /c/vcpkg/installed/x64-windows/bin/sqlite3.dll dist/
+          fi
+
+      - name: Write manifest
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          EXT: ${{ matrix.ext }}
+        run: |
+          python - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+
+          platform = os.environ["PLATFORM"]
+          root = Path("dist")
+          files = {}
+          for path in sorted(root.rglob("*")):
+              if not path.is_file() or path.name == "porting-manifest.json":
+                  continue
+              relative = path.relative_to(root).as_posix()
+              files[relative] = {
+                  "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                  "size": path.stat().st_size,
+              }
+          manifest = {
+              "manifest_version": 1,
+              "tool": "porting",
+              "version": os.environ.get("GITHUB_REF_NAME", "candidate"),
+              "platform": platform,
+              "capabilities": {
+                  "porting": ["cli-v1", "baseline", "audit", "export", "typed-reconcile"],
+              },
+              "grammars": sorted(path.name for path in (root / "grammars").glob("libtree-sitter-*")),
+              "files": files,
+          }
+          (Path("dist") / "porting-manifest.json").write_text(
+              json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+          PY
+
+      - name: Package
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            (cd dist && 7z a "../porting-${PLATFORM}.zip" ./*)
+          else
+            tar czf "porting-${PLATFORM}.tar.gz" -C dist .
+          fi
+
+      - name: Checksum
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          python - <<'PY'
+          import hashlib, os
+          from pathlib import Path
+
+          platform = os.environ["PLATFORM"]
+          suffix = ".zip" if os.name == "nt" else ".tar.gz"
+          name = f"porting-{platform}{suffix}"
+          digest = hashlib.sha256(Path(name).read_bytes()).hexdigest()
+          Path(name + ".sha256").write_text(f"{digest}  {name}\n", encoding="utf-8")
+          PY
+
+      - name: Upload release assets
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            porting-*.tar.gz
+            porting-*.tar.gz.sha256
+            porting-*.zip
+            porting-*.zip.sha256
+          generate_release_notes: true
