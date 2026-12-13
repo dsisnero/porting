@@ -1,0 +1,150 @@
+version: 2.0
+shards:
+  ansi:
+    git: https://github.com/dsisnero/ansi.git
+    version: 0.1.0+git.commit.e1d4aff9dc01771a0167f031f046f2945d985c02
+
+  baked_file_system:
+    git: https://github.com/schovi/baked_file_system.git
+    version: 0.14.1+git.commit.559a49ab2a7242f60bfd0e939f6b0c70b96b575a
+
+  bidi:
+    git: https://github.com/dsisnero/bidi.git
+    version: 0.5.0
+
+  bm25:
+    git: https://github.com/dsisnero/bm25.git
+    version: 0.1.0+git.commit.758c82971b4a7aee22f8bc48795cb47bff637bb4
+
+  cgl:
+    git: https://github.com/romainfranceschini/cgl.git
+    version: 0.2.0
+
+  chiasmus:
+    git: https://github.com/dsisnero/chiasmus.cr.git
+    version: 0.3.6+git.commit.77d54476d1b9ddd88f3c3c51292f4d91a45d810d
+
+  clip:
+    git: https://github.com/erdnaxeli/clip.git
+    version: 0.2.4
+
+  colorful:
+    git: https://github.com/dsisnero/colorful.git
+    version: 0.1.0+git.commit.f6fbe31e048dab06783e34b82f52d7527763f7eb
+
+  colorprofile:
+    git: https://github.com/dsisnero/colorprofile.git
+    version: 0.1.1
+
+  crig:
+    git: https://github.com/dsisnero/crig.git
+    version: 0.44.0+git.commit.d889304aaf4002adcaaca8fe0dec1b27f9b01b17
+
+  crig-postgres:
+    git: https://github.com/dsisnero/crig-postgres.git
+    version: 0.1.0+git.commit.872d02e6172402668d155f13038d5962d319d1cc
+
+  crig-sqlite:
+    git: https://github.com/dsisnero/crig-sqlite.git
+    version: 0.1.0+git.commit.913d45856ec0684634e881a00efc030288aea705
+
+  crimage:
+    git: https://github.com/naqvis/crimage.git
+    version: 1.0.5+git.commit.7d3244a3850646e3d398cef071f7c3e3f52c7518
+
+  crolog:
+    git: https://github.com/dsisnero/crolog.git
+    version: 0.0.3
+
+  db:
+    git: https://github.com/crystal-lang/crystal-db.git
+    version: 0.15.0
+
+  dir-walk:
+    git: https://github.com/dsisnero/dir-walk.git
+    version: 0.1.0+git.commit.2cc9758436bc42008e2ed6e70c8f143c84796629
+
+  discordcr:
+    git: https://github.com/shardlab/discordcr.git
+    version: 0.4.1
+
+  json-schema:
+    git: https://github.com/spider-gazelle/json-schema.git
+    version: 2.1.4
+
+  lipgloss:
+    git: https://github.com/dsisnero/lipgloss.git
+    version: 2.1.1
+
+  mcp:
+    git: https://github.com/dsisnero/mcp.cr.git
+    version: 0.5.7
+
+  mosaic:
+    git: https://github.com/dsisnero/mosaic.git
+    version: 0.1.0+git.commit.efe05c232d6da4cf24ccceafa5b26a01314bfa94
+
+  pdfbox:
+    git: https://github.com/dsisnero/pdfbox.git
+    version: 0.1.0+git.commit.3f806af388f73f7eeb0836b86637837c8b032e9b
+
+  pg:
+    git: https://github.com/will/crystal-pg.git
+    version: 0.32.0+git.commit.c306b5876760f373c73d472769bc3cf296ed91ef
+
+  similar:
+    git: https://github.com/dsisnero/similar.cr.git
+    version: 0.1.0+git.commit.52cfbb2cf1295fabc0a4bf2405819181bcae6046
+
+  sqlite3:
+    git: https://github.com/dsisnero/crystal-sqlite3.git
+    version: 0.24.0+git.commit.5f6110ce44f82d6d53fb3f0808833299c808106c
+
+  stumpy_core:
+    git: https://github.com/stumpycr/stumpy_core.git
+    version: 1.9.1
+
+  stumpy_png:
+    git: https://github.com/stumpycr/stumpy_png.git
+    version: 5.0.1
+
+  sync-map:
+    git: https://github.com/dsisnero/sync-map.git
+    version: 0.1.4
+
+  terminfo:
+    git: https://github.com/dsisnero/terminfo.git
+    version: 0.8.2
+
+  text-splitter:
+    git: https://github.com/dsisnero/text-splitter.cr.git
+    version: 0.1.0+git.commit.24c6b35460f3b483c452eae29c84bc8e03d7f229
+
+  textseg:
+    git: https://github.com/naqvis/uni_text_seg.git
+    version: 0.1.3
+
+  tracing:
+    git: https://github.com/dsisnero/tracing.cr.git
+    version: 0.5.2
+
+  tree-sitter-manager:
+    git: https://github.com/dsisnero/tree-sitter-manager.git
+    version: 0.1.0+git.commit.aeb88175ff63427a5a728eb27a2a7a20f1b536b0
+
+  tree_sitter:
+    git: https://github.com/dsisnero/crystal-tree-sitter.git
+    version: 0.4.0+git.commit.967a40ab396ad9e906d4a8ca2d2a16fa562fbc7c
+
+  ultraviolet:
+    git: https://github.com/dsisnero/ultraviolet.git
+    version: 1.1.13
+
+  uniwidth:
+    git: https://github.com/naqvis/uni_char_width.git
+    version: 0.1.3
+
+  z3:
+    git: https://github.com/taw/crystal-z3.git
+    version: 0.2.0+git.commit.e7e389f32a75589639d940f8e9de3bb05746acaf
+

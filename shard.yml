@@ -1,0 +1,19 @@
+name: porting
+version: 0.1.0
+
+authors:
+  - Dominic Sisneros <dsisnero@gmail.com>
+
+targets:
+  porting:
+    main: src/porting_cli.cr
+
+dependencies:
+  chiasmus:
+    github: dsisnero/chiasmus.cr
+    # Temporary until the TypeScript/JavaScript and Crystal record fixes merge.
+    # Branches: fix/ts-test-provider-query, fix/crystal-record-defines
+    commit: 77d54476d1b9ddd88f3c3c51292f4d91a45d810d
+
+crystal: '>= 1.22.3'
+license: MIT

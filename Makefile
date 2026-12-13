@@ -1,0 +1,52 @@
+CRYSTAL ?= crystal
+SHARDS ?= shards
+TARGET := porting
+BIN := bin/$(TARGET)
+BACKEND_FLAGS := -Dporting_native -Dporting_sqlite -Dporting_process
+
+.PHONY: install update sidecars format format-check docs-lint lint build \
+	build-full grammars test clean
+
+install:
+	$(SHARDS) install --skip-postinstall --skip-executables
+
+update:
+	$(SHARDS) update
+
+# This checkout lives on an exFAT volume, which leaves AppleDouble ._* sidecars
+# that can confuse format/test discovery. Strip them before reading the tree.
+sidecars:
+	@find src spec docs skills scripts grammars -name '._*' -delete 2>/dev/null || true
+
+format: sidecars
+	$(CRYSTAL) tool format src spec
+
+format-check: sidecars
+	$(CRYSTAL) tool format --check src spec
+
+docs-lint:
+	rumdl check .
+
+lint: format-check docs-lint
+	ameba src spec
+
+build: sidecars
+	$(SHARDS) build $(TARGET)
+
+build-full: sidecars
+	$(SHARDS) build $(TARGET) $(BACKEND_FLAGS)
+
+GRAMMAR_LANGS ?= go,rust,java,crystal,ruby,python,typescript,tsx,javascript
+grammars:
+	$(CRYSTAL) run scripts/build_grammars.cr -- --out grammars \
+	  --source-dir temp/grammars-src --languages $(GRAMMAR_LANGS)
+
+# The specs execute bin/porting, so build it first.
+test: build
+	$(CRYSTAL) spec
+
+clean:
+	rm -rf ./temp
+	mkdir -p ./temp
+	rm -f $(BIN) $(BIN).dwarf
+	rm -f grammars/libtree-sitter-*

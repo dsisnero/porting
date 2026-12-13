@@ -1,0 +1,22 @@
+# Local agent/tool settings
+.claude/
+.rumdl_cache/
+
+# Local Crystal cache
+.crystal-cache/
+
+# Temporary working artifacts
+temp/
+
+# Generated grammar libraries (the pinned manifest is committed)
+/grammars/libtree-sitter-*
+
+# Dependency directories
+/lib/
+/bin/
+/.shards/
+/shard.override.yml
+*.dwarf
+
+# macOS AppleDouble sidecars from exFAT/network volumes
+._*
