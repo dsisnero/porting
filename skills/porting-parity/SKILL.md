@@ -129,8 +129,11 @@ migrations.
    `import` matches rows by canonical ID or by `path`/`symbol`, and copies
    status, references and notes. Pass `--source-map map.json` to infer refs for
    unreferenced `ported`/`partial` rows, where the map is
-   `{"vendor/upstream/foo.go": "src/foo.cr"}`. It does not validate references:
-   `audit` will report rows whose old refs were missing or stale.
+   `{"vendor/upstream/foo.go": "src/foo.cr"}`. A `documentation_refs` column
+   records `role: documentation` references, which is how a documented
+   divergence satisfies the reference requirement without an implementation.
+   `import` does not validate references: `audit` will report rows whose old
+   refs were missing or stale.
 
 4. Create the store once. The seed path resolves from the config directory:
 

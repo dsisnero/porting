@@ -17,7 +17,7 @@ module Porting::App::LedgerImport
     unmatched : String? = nil, invalid_status : String? = nil, invalid_row : String? = nil
 
   private record Columns, status : Int32, notes : Int32?, refs : Int32?, test_refs : Int32?,
-    path : Int32?, symbol : Int32?, id : Int32?
+    doc_refs : Int32?, path : Int32?, symbol : Int32?, id : Int32?
 
   def run(baseline_path : String, tsv_path : String, out_path : String, dry_run : Bool,
           source_map : Hash(String, String) = {} of String => String) : Summary
@@ -116,6 +116,7 @@ module Porting::App::LedgerImport
       notes: column(headers, "notes"),
       refs: column(headers, "crystal_refs"),
       test_refs: column(headers, "test_refs"),
+      doc_refs: column(headers, "documentation_refs", "notes_refs"),
       path: column(headers, "path"),
       symbol: column(headers, "symbol"),
       id: column(headers, "source_id") || column(headers, "id"),
@@ -159,6 +160,7 @@ module Porting::App::LedgerImport
     references = [] of Hash(String, String)
     append_references(references, fields, columns.refs, "implementation")
     append_references(references, fields, columns.test_refs, "test")
+    append_references(references, fields, columns.doc_refs, "documentation")
     references
   end
 

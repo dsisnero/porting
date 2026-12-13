@@ -361,6 +361,49 @@ describe "porting import" do
   end
 end
 
+describe "porting import documentation references" do
+  it "records documentation refs for divergences without an implementation" do
+    directory = File.tempname("porting-import-docs-spec")
+    begin
+      project = File.join(directory, "project")
+      Dir.mkdir_p(File.join(project, "plans", "inventory"))
+      File.write(File.join(project, "plans", "parity.md"), "# plan\n")
+      baseline = File.join(project, "plans", "inventory", "go_baseline.json")
+      File.write(baseline, {
+        schema_version: 1,
+        kinds:          ["function"],
+        rows:           [
+          {id:         "src/boxed.go::function::Boxed",
+           subject:    {kind: "function", name: "Boxed"},
+           decision:   {recorded_status: "missing"},
+           references: [] of String},
+        ],
+      }.to_json)
+      ledger = File.join(project, "legacy.tsv")
+      File.write(ledger, <<-TSV)
+        id	status	documentation_refs	notes
+        src/boxed.go::function::Boxed	ported	plans/parity.md	Crystal has no boxed type.
+        TSV
+      config = File.join(project, "porting.json")
+      File.write(config, {version: 1, source_root: ".", target_root: "."}.to_json)
+      merged = File.join(project, "merged.json")
+
+      status, stdout, stderr = run_porting(
+        ["import", "--config", config, "--baseline", baseline, "--tsv", ledger, "--out", merged],
+      )
+      status.should eq(0)
+      stderr.should be_empty
+      JSON.parse(stdout)["result"]["updated"].as_i.should eq(1)
+      row = JSON.parse(File.read(merged))["rows"].as_a.first
+      reference = row["references"].as_a.first
+      reference["role"].as_s.should eq("documentation")
+      reference["locator"].as_s.should eq("plans/parity.md")
+    ensure
+      FileUtils.rm_rf(directory)
+    end
+  end
+end
+
 describe "porting worklist" do
   it "prioritizes structural gaps without completion assessments" do
     directory = File.tempname("porting-worklist-spec")
