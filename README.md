@@ -96,6 +96,12 @@ the curated set in the config and `audit` only requires rows for those symbols:
 {"workflow": {"planning": {"scope": ["vendor/huh/form.go::function::NewForm"]}}}
 ```
 
+For a large curated ledger, point `scope` at a JSON array instead of inlining it:
+
+```json
+{"workflow": {"planning": {"scope": "plans/inventory/rust_scope.json"}}}
+```
+
 Rows outside the scope are reported as a warning, and a scoped id that discovery
 never sees is an error, so a scope cannot silently drift.
 

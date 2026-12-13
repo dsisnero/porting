@@ -112,8 +112,10 @@ migrations.
    ]}}}
    ```
 
-   `audit` errors on a scoped id that discovery cannot find, and warns about
-   ledger rows outside the scope.
+   A large ledger keeps the ids in a file instead:
+   `{"scope": "plans/inventory/<language>_scope.json"}`, resolved against the
+   config directory. `audit` errors on a scoped id that discovery cannot find,
+   and warns about ledger rows outside the scope.
 
 3. Migrating an existing ledger? Merge its decisions into the seed:
 

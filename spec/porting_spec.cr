@@ -265,6 +265,25 @@ end
         result["stale"].as_a.should be_empty
         result["warnings"].as_a.should be_empty
 
+        scope_file = File.join(project, "plans", "inventory", "rust_scope.json")
+        File.write(scope_file, ["main.go::function::Add"].to_json)
+        file_scoped_config = File.join(project, "porting-file-scope.json")
+        File.write(file_scoped_config, {
+          version:     1,
+          source_root: "source",
+          target_root: ".",
+          inventory:   {format: "sqlite", path: "plans/project"},
+          workflow:    {planning: {scope: "plans/inventory/rust_scope.json"}},
+        }.to_json)
+
+        status, stdout, stderr = run_porting(
+          ["audit", "--config", file_scoped_config, "--language", "go"],
+          chdir: project,
+        )
+        status.should eq(0)
+        stderr.should be_empty
+        JSON.parse(stdout)["result"]["ok"].as_bool.should be_true
+
         unknown_scope = File.join(project, "porting-unknown-scope.json")
         File.write(unknown_scope, {
           version:     1,

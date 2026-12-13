@@ -505,14 +505,39 @@ module Porting::App
   end
 
   # The curated planning scope, when the configuration declares one. Audit uses
-  # it to ignore symbols from vendored trees, examples and generated code.
+  # it to ignore symbols from vendored trees, examples and generated code. The
+  # scope is either an inline array or a path to a JSON array, relative to the
+  # configuration file, which keeps large curated ledgers out of the config.
   private def self.configured_scope(config : Porting::CLI::Configuration) : Array(String)?
     planning = config.workflow.try(&.["planning"]?)
     return nil unless planning
     raw = planning["scope"]?
     return nil unless raw
-    values = raw.as_a?
-    return nil unless values
+
+    if values = raw.as_a?
+      return values.compact_map(&.as_s?)
+    end
+
+    path = raw.as_s?
+    return nil unless path
+    scope_path = config.resolve(path)
+    content = begin
+      File.read(scope_path)
+    rescue error : IO::Error
+      raise Porting::CLI::CommandError.new("invalid_scope",
+        "Could not read planning scope #{scope_path}: #{error.message}", 2)
+    end
+    document = begin
+      JSON.parse(content)
+    rescue error : JSON::ParseException
+      raise Porting::CLI::CommandError.new("invalid_scope",
+        "Planning scope is not JSON: #{scope_path}", 2)
+    end
+    values = document.as_a?
+    unless values
+      raise Porting::CLI::CommandError.new("invalid_scope",
+        "Planning scope must be a JSON array of source ids: #{scope_path}", 2)
+    end
     values.compact_map(&.as_s?)
   end
 
