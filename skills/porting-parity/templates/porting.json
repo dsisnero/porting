@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "source_root": "vendor/upstream",
+  "target_root": ".",
+  "inventory": {
+    "format": "sqlite",
+    "path": "plans/project"
+  }
+}

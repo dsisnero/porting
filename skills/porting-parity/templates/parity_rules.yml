@@ -1,0 +1,30 @@
+version: 1
+source_language: go
+target_language: crystal
+
+# Break canonical-key ties by owner. Recommended for object-oriented ports;
+# it materially reduces ambiguous method matches.
+match_owner: false
+match_inherited: false
+
+# Optional lexical normalization. Both sides default to empty.
+source:
+  strip_namespace: []
+  strip_prefix: []
+  strip_accessor: false
+  type_map: {}
+
+target:
+  strip_namespace: []
+  strip_prefix: []
+  strip_accessor: false
+  type_map: {}
+
+# Explicit renames after normalization: source: OldName / target: new_name.
+renames: []
+
+# Many-to-one families: source: "Prefix*" / target: canonical_name.
+consolidate: []
+
+# Owner/namespace tie aliases: source: old_owner / target: new_owner.
+owner_aliases: []

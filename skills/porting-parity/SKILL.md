@@ -1,0 +1,295 @@
+---
+name: porting-parity
+description: Drive a cross-language port with the porting SQLite workflow. Use when adopting porting in a repository, generating a baseline manifest, initializing or exporting the project store, running the parity audit, reconciling typed declarations, planning the next port unit, or certifying completion with execution evidence. Replaces TSV ledgers and copied parity scripts.
+license: MIT
+---
+
+# Porting Parity
+
+Use `porting` as the single ledger, CLI and workflow engine. The live ledger is
+the SQLite project store; the generated JSON manifest is the seed and the
+reviewable export. There is no curated TSV, no sidecar metadata and no copied
+parity library.
+
+## Prerequisites
+
+1. A `porting` binary with native discovery, typed extraction and SQLite:
+   `native_discovery`, `typed_extraction` and `sqlite` must be true:
+
+   ```bash
+   "$PORTING_BIN" capabilities
+   ```
+
+2. Grammars. Release archives include the pinned grammar bundle under
+   `grammars/` next to the binary, and the CLI finds it automatically. Set
+   `PORTING_GRAMMAR_DIR` only for a custom or older bundle (for example a
+   Chiasmus release archive):
+
+   ```bash
+   export PORTING_GRAMMAR_DIR=/path/to/grammars
+   ```
+
+   The directory must contain `libtree-sitter-<language>.dylib` (macOS), `.so`
+   (Linux) or `.dll` (Windows).
+
+Install the verified host release into the cache:
+
+```bash
+export PORTING_BIN="$(sh "${SKILL_DIR}/scripts/resolve.sh")"
+```
+
+On Windows:
+
+```powershell
+$env:PORTING_BIN = & "$SKILL_DIR\scripts\resolve.ps1"
+```
+
+Set `PORTING_VERSION=<tag>` to pin a release. For local development, build one
+from the porting checkout instead:
+
+```bash
+make grammars
+make build-full
+export PORTING_BIN="$PWD/bin/porting"
+```
+
+`make grammars` builds the pinned languages from `grammars/manifest.json` into
+`./grammars`; the CLI finds that directory next to the checkout.
+
+## The model
+
+- `plans/project/` is the live SQLite ledger; ignore it in Git.
+- `plans/inventory/<language>_baseline.json` is the seed and review export.
+- `plans/parity_rules.yml` normalizes names across languages.
+- `porting.json` holds roots and the store path.
+- `plans/generated/parity/<language>/` holds declaration snapshots.
+
+Kinds are canonical (`type`, `interface`, `function`, `method`, `constructor`,
+`constant`, `namespace`, `macro`, `test`), not per-language historical labels.
+Statuses are `missing`, `in_progress`, `partial` and `ported`. `update` assigns
+the first three; only `complete` assigns `ported`.
+
+TypeScript and JavaScript have discovery declarations but no typed adapter.
+`reconcile --typed` falls back to discovery for a side without one, so mappings
+and `plan` work; expect `missing_signature` diagnostics and no callable
+surfaces from that side. A discovery warning about failed test-provider reports
+does not affect declaration rows.
+
+Read [references/inventory.md](references/inventory.md) for the ledger and
+[references/workflows.md](references/workflows.md) for requests, evidence and
+migrations.
+
+## Adopt in a repository
+
+1. Copy the config and rules:
+
+   ```bash
+   cp "${SKILL_DIR}/templates/porting.json" porting.json
+   mkdir -p plans
+   cp "${SKILL_DIR}/templates/parity_rules.yml" plans/parity_rules.yml
+   ```
+
+   Set `source_root` to the vendored upstream tree, `target_root` to `.`, and
+   set both languages in the rules file. Keep the store at `plans/project`.
+
+2. Generate the seed manifest:
+
+   ```bash
+   "$PORTING_BIN" baseline --config porting.json --language <language> \
+     --out plans/inventory/<language>_baseline.json
+   ```
+
+   Scope the scan explicitly. For Go, use
+   `--exclude '**/*_test.go'`; a single `*` does not match nested test files.
+
+   For curated adoption, put the tracked ids in the config instead of repeating
+   flags. Vendored shards and example trees are then discovered but not
+   required in the ledger:
+
+   ```json
+   {"workflow": {"planning": {"scope": [
+     "vendor/upstream/form.go::function::NewForm"
+   ]}}}
+   ```
+
+   `audit` errors on a scoped id that discovery cannot find, and warns about
+   ledger rows outside the scope.
+
+3. Migrating an existing ledger? Merge its decisions into the seed:
+
+   ```bash
+   "$PORTING_BIN" import --config porting.json \
+     --baseline plans/inventory/<language>_baseline.json \
+     --tsv plans/inventory/<old_ledger>.tsv \
+     --out plans/inventory/<language>_baseline.merged.json
+   ```
+
+   `import` matches rows by canonical ID or by `path`/`symbol`, and copies
+   status, references and notes. Pass `--source-map map.json` to infer refs for
+   unreferenced `ported`/`partial` rows, where the map is
+   `{"vendor/upstream/foo.go": "src/foo.cr"}`. It does not validate references:
+   `audit` will report rows whose old refs were missing or stale.
+
+4. Create the store once. The seed path resolves from the config directory:
+
+   ```json
+   {"version": 1, "store": "project",
+    "seed": "plans/inventory/<language>_baseline.json"}
+   ```
+
+   ```bash
+   "$PORTING_BIN" initialize --config porting.json --request temp/init.json
+   ```
+
+   Add `"completion": true` after configuring `workflow.verification` and
+   policies. Add `"reviewed_migration": true` only with `workflow.refresh`.
+
+5. Audit and reconcile:
+
+   ```bash
+   "$PORTING_BIN" audit --config porting.json --language <language>
+   "$PORTING_BIN" reconcile --typed --config porting.json \
+     --source-language <language> --target-include src
+   ```
+
+   Use `--include` for the source subtree and `--target-include` for the
+   Crystal subtree. Without them the typed scan covers the whole source and
+   target roots. Set `match_owner: true` in the rules for object-oriented ports;
+   it reduces ambiguous method matches substantially.
+
+6. Plan:
+
+   ```bash
+   "$PORTING_BIN" plan --config porting.json
+   ```
+
+7. Ignore the store and commit the export:
+
+   ```gitignore
+   /plans/project/
+   ```
+
+   Commit `plans/inventory/`, `plans/generated/` and the receipts directory.
+
+8. Put the gates in the repository entrypoint (`AGENTS.md` or `CLAUDE.md`):
+
+   ```bash
+   "$PORTING_BIN" inventory --config porting.json
+   "$PORTING_BIN" audit --config porting.json --language <language>
+   "$PORTING_BIN" reconcile --typed --config porting.json \
+     --source-language <language> --target-include src
+   ```
+
+   Use `--include` for the source subtree and `--target-include` for the
+   Crystal subtree. Without them the typed scan covers the whole source and
+   target roots. Set `match_owner: true` in the rules for object-oriented ports;
+   it reduces ambiguous method matches substantially.
+
+## The loop
+
+1. Read the ledger: `"$PORTING_BIN" inventory --config porting.json`.
+
+2. Pick the next unit from `worklist` (structural gaps) or `plan` (when
+   completion assessments are configured):
+
+   ```bash
+   "$PORTING_BIN" worklist --config porting.json --limit 20
+   ```
+
+3. Port behavior and tests.
+
+4. Record references with `update`:
+
+   ```json
+   {"version": 1, "id": "<row id>",
+    "expected_revision": {"project_id": "<from inventory>", "number": 0},
+    "operation_id": "refs-1",
+    "patch": {"status": "partial",
+              "references": [{"role": "implementation",
+                              "locator": "src/file.cr", "scheme": "path"}]},
+    "dry_run": false}
+   ```
+
+5. Gate with `audit`, then `reconcile --typed`.
+
+   Ongoing work is code-first: most changes touch only `src/` and `spec/`.
+   Update the ledger only when a tracked row's status or references change;
+   method-level work does not need a ledger row when the curated scope excludes
+   methods.
+
+6. When behavior and tests are complete, `verify` the checks and `complete`
+   with the evidence. A `warnings` entry in the reconcile result means a file
+   had partial typed extraction; its declarations are omitted, so fix the parse
+   or fall back to discovery for that side.
+
+7. Export the ledger so the change is reviewable:
+
+   ```bash
+   "$PORTING_BIN" export --config porting.json \
+     --out plans/inventory/<language>_baseline.json
+   ```
+
+Do not edit the exported manifest to change status, and do not weaken a check to
+make a row pass. A deliberate behavioral difference is completed with evidence
+and explained in the row notes; a dropped symbol is retired with `migrate`.
+
+## Vendor baseline changes
+
+1. Keep the current export as `plans/inventory/<language>_baseline.prev.json`.
+2. Move the vendor pin.
+3. Run `baseline` again. It is a new manifest, not a ledger update.
+4. Configure the two pinned manifests and run `refresh`.
+5. Review the proposal and apply `migrate` for each identity change.
+
+`refresh` and `migrate` require a store initialized with reviewed migration.
+See [references/workflows.md](references/workflows.md).
+
+## Crystal translation notes
+
+These are recurring, verified issues when the target is Crystal:
+
+- An abstract method on a non-generic base is not satisfied by an
+  implementation in a generic intermediate class. Inject a typed implementation
+  with `macro inherited` in the generic class instead of making the base method
+  concrete.
+- Calling `to_s` on an abstract union of field values can hit a compiler error
+  inside `Enum#to_s` (`no previous definition of 'value'`). Give each concrete
+  class a typed string projection and call that.
+- `Object` cannot appear in a union type; store a hashing closure or a concrete
+  value instead of `Object?`.
+- A plain class hashes by identity. Binding-based caches must hash structurally
+  (`def_hash`, `Hash`, `NamedTuple`, or a dedicated cell), or they never
+  invalidate.
+- `Time.monotonic` is deprecated; use `Time.instant` for loading timestamps.
+
+## Gates
+
+A chunk is done when:
+
+- `audit` exits 0;
+- `reconcile --typed` reports `analyzed` or `partial` with no unexplained
+  `unmapped_source` mapping in the chunk;
+- the target tests pass;
+- the plan and the repository definition of done are updated;
+- every `ported` row came from `complete` and names an implementation reference;
+- the exported manifest matches the store (run `export` after the last change).
+
+## Troubleshooting
+
+| Symptom | Fix |
+| --- | --- |
+| `missing_store` | run `initialize` with the committed baseline |
+| `capability_unavailable` | use a build with `-Dporting_native -Dporting_sqlite` |
+| `grammar_unavailable` | add the prebuilt grammar to `PORTING_GRAMMAR_DIR` |
+| `reconciliation_unavailable` | typed extraction produced no declarations; check the scope and language |
+| `missing_signature` | the target extractor lacks the signature; keep `partial` and note it |
+| `invalid_scope` | rerun `reconcile --typed` to write a non-empty planning scope |
+| `completion_rejected` | re-verify; source or target inputs changed after the receipt |
+| stale rows after a bump | run `refresh` and `migrate` |
+| audit fails after shards or vendor trees appear | declare `workflow.planning.scope`; audit then requires rows only for scoped symbols |
+| target shard fails to compile after `shards update` | fix the shard upstream and pin its fixed tag; do not downgrade the port |
+| Chiasmus server has no new binary | rebuild only for version parity; search/read_symbol/map already work |
+
+On Windows use `porting.exe` and Windows grammar libraries. Process-backed
+verification is unavailable there, so run `verify` and `complete` on macOS or
+glibc Linux CI; `inventory`, `update` and `plan` work on Windows.
