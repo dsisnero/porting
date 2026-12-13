@@ -1,0 +1,581 @@
+require "json"
+
+require "chiasmus/porting"
+require "chiasmus/porting/cli"
+
+require "./catalog"
+require "./manifest"
+require "./audit"
+require "./ledger_import"
+require "./worklist"
+
+# App-level CLI for the parity workflow. It delegates every engine command to
+# the shard's CLI and adds only the commands that turn engine output into a
+# ledger: baseline, audit, export and typed reconciliation.
+module Porting::App
+  extend self
+
+  private record DeclarationSnapshot, document : JSON::Any, warnings : Array(String)
+
+  private class Options
+    getter values = {} of String => String
+    getter flags = Set(String).new
+    getter lists = Hash(String, Array(String)).new { |hash, key| hash[key] = [] of String }
+  end
+
+  def self.run(args : Array(String), output : IO = STDOUT, error : IO = STDERR, *, program_name : String = "porting") : Int32
+    command = args.first?
+    if command.in?("--help", "-h") && args.size == 1
+      output.puts usage(program_name)
+      return 0
+    end
+    dispatch(command, args, output, error, program_name)
+  rescue ex : Porting::CLI::CommandError
+    emit_error(error, command, ex.code, ex.message, ex.details)
+    ex.status
+  rescue ex : Porting::ProjectError
+    issue = ex.failure
+    details = issue.current_revision.try { |revision| JSON.parse({current_revision: revision}.to_json) }
+    emit_error(error, command, issue.code.to_s.underscore, issue.message, details)
+    1
+  rescue ex : Porting::Inventory::Invalid
+    emit_error(error, command, ex.diagnostic.code.to_s.underscore, ex.message, nil)
+    1
+  rescue ex : IO::Error
+    emit_error(error, command, "io_error", ex.message, nil)
+    1
+  rescue ex : JSON::Error | ArgumentError
+    emit_error(error, command, "invalid_input", ex.message, nil)
+    2
+  end
+
+  private def self.dispatch(command : String?, args : Array(String), output : IO, error : IO, program_name : String) : Int32
+    case command
+    when "capabilities"
+      capabilities(args, output, error, program_name)
+    when "baseline"
+      baseline(args.skip(1), output)
+    when "export"
+      export(args.skip(1), output)
+    when "audit"
+      audit(args.skip(1), output)
+    when "import"
+      import_ledger(args.skip(1), output)
+    when "worklist"
+      worklist(args.skip(1), output)
+    when "reconcile"
+      if args.includes?("--typed")
+        typed_reconcile(args.skip(1), output)
+      else
+        Porting::CLI.run(args, output, error, program_name: program_name)
+      end
+    else
+      Porting::CLI.run(args, output, error, program_name: program_name)
+    end
+  end
+
+  private def self.capabilities(args : Array(String), output : IO, error : IO, program_name : String) : Int32
+    capture = IO::Memory.new
+    status = Porting::CLI.run(args, output: capture, error: error, program_name: program_name)
+    return status unless status == 0
+
+    envelope = JSON.parse(capture.to_s)
+    result = envelope["result"].as_h
+    native = result["native_discovery"].as_bool
+    sqlite = result["sqlite"].as_bool
+    commands = result["commands"].as_a.map(&.as_s)
+    commands << "baseline" if native
+    commands << "audit" if native
+    commands << "export"
+    commands << "import"
+    commands << "worklist"
+    commands.uniq!
+    commands.sort!
+    result["commands"] = JSON.parse(commands.to_json)
+    result["typed_reconcile"] = JSON.parse((native && sqlite).to_json)
+    output.puts({version: Porting::CLI::VERSION, command: "capabilities", result: result}.to_json)
+    0
+  end
+
+  private def self.baseline(args : Array(String), output : IO) : Int32
+    {% unless flag?(:porting_native) %}
+      raise Porting::CLI::CommandError.new("capability_unavailable", "Discovery requires -Dporting_native", 3)
+    {% end %}
+    options = parse_options(
+      args,
+      values: %w(--config --language --out --revision --grammar-dir --kinds),
+      flags: %w(--include-tests),
+      lists: %w(--include --exclude),
+    )
+    config_path = File.expand_path(required(options, "--config"))
+    config = Porting::CLI::Configuration.load(config_path)
+    language = required(options, "--language")
+    kinds = Catalog.kinds(options.values["--kinds"]?)
+    grammar = Catalog.grammar_directory(options.values["--grammar-dir"]?)
+    Catalog.validate_grammars!(grammar, language)
+    includes = options.lists["--include"]
+    excludes = options.lists["--exclude"]
+
+    data = JSON.parse("null")
+    with_scoped_config(config, "source", language, includes, excludes, grammar) do |scoped|
+      data = discover(scoped)
+      nil
+    end
+    items = Manifest.items(data, "source", options.flags.includes?("--include-tests"), kinds)
+    warnings = discovery_warnings(data)
+    scope = JSON.parse({
+      "include_paths"    => includes.empty? ? ["."] : includes,
+      "exclude_patterns" => excludes,
+    }.to_json)
+    revision = options.values["--revision"]? || git_revision(config.source_root)
+    output_path = File.expand_path(options.values["--out"]? ||
+                                   File.join(File.dirname(config_path), "plans", "inventory", "#{language}_baseline.json"))
+    Dir.mkdir_p(File.dirname(output_path))
+    File.write(output_path, Manifest.baseline(items, scope, kinds, revision).to_pretty_json + "\n")
+
+    emit_result(output, "baseline", config, JSON.parse({
+      "baseline" => output_path,
+      "rows"     => items.size,
+      "kinds"    => kinds.to_a.sort,
+      "warnings" => warnings,
+    }.to_json))
+    0
+  end
+
+  private def self.export(args : Array(String), output : IO) : Int32
+    options = parse_options(args, values: %w(--config --out), flags: [] of String, lists: [] of String)
+    config = load_config(options)
+    output_path = File.expand_path(required(options, "--out"))
+    ledger = Porting::CLI::InventoryRead.run(config, nil)
+    document = ledger["document_json"]?.try(&.as_s?) ||
+               raise Porting::CLI::CommandError.new("invalid_inventory", "Inventory returned no document", 1)
+    Dir.mkdir_p(File.dirname(output_path))
+    File.write(output_path, JSON.parse(document).to_pretty_json + "\n")
+
+    emit_result(output, "export", config, JSON.parse({
+      "path"     => output_path,
+      "rows"     => ledger["row_count"]?,
+      "revision" => ledger["revision"]?,
+    }.to_json))
+    0
+  end
+
+  private def self.audit(args : Array(String), output : IO) : Int32
+    {% unless flag?(:porting_native) %}
+      raise Porting::CLI::CommandError.new("capability_unavailable", "Discovery requires -Dporting_native", 3)
+    {% end %}
+    options = parse_options(
+      args,
+      values: %w(--config --language --grammar-dir),
+      flags: %w(--include-tests),
+      lists: %w(--include --exclude),
+    )
+    config = load_config(options)
+    language = required(options, "--language")
+    grammar = Catalog.grammar_directory(options.values["--grammar-dir"]?)
+    Catalog.validate_grammars!(grammar, language)
+    ledger = Porting::CLI::InventoryRead.run(config, nil)
+    document_text = ledger["document_json"]?.try(&.as_s?) ||
+                    raise Porting::CLI::CommandError.new("invalid_inventory", "Inventory returned no document", 1)
+    document = JSON.parse(document_text)
+    provenance = ledger["provenance"]?.try(&.as_h?)
+    label = provenance.try { |value| value["source"]? }.try(&.as_s?) || "ledger"
+    kinds = document_kinds(document)
+    includes = options.lists["--include"]
+    excludes = options.lists["--exclude"]
+
+    items = [] of Manifest::Item
+    data = JSON.parse("null")
+    with_scoped_config(config, "source", language, includes, excludes, grammar) do |scoped|
+      data = discover(scoped)
+      items = Manifest.items(data, "source", options.flags.includes?("--include-tests"), kinds)
+      nil
+    end
+    report = Audit.report(document, items, config.target_root, label, discovery_warnings(data),
+      configured_scope(config))
+    if report["ok"].as_bool
+      emit_result(output, "audit", config, report)
+      0
+    else
+      raise Porting::CLI::CommandError.new("audit_failed", "Ledger audit failed", 1, details: report)
+    end
+  end
+
+  private def self.load_source_map(path : String) : Hash(String, String)
+    raw = JSON.parse(File.read(path))
+    fields = raw.as_h? || raise Porting::CLI::CommandError.new("invalid_source_map", "Source map must be an object", 2)
+    fields.to_h do |source, target|
+      value = target.as_s?
+      raise Porting::CLI::CommandError.new("invalid_source_map", "Source map value for #{source} must be a string", 2) unless value
+      {source, value}
+    end
+  end
+
+  private def self.import_ledger(args : Array(String), output : IO) : Int32
+    options = parse_options(
+      args,
+      values: %w(--config --baseline --tsv --out --source-map),
+      flags: %w(--dry-run),
+      lists: [] of String,
+    )
+    config = load_config(options)
+    baseline = File.expand_path(required(options, "--baseline"))
+    tsv = File.expand_path(required(options, "--tsv"))
+    output_path = options.values["--out"]? || baseline.sub(/\.json$/, ".merged.json")
+    output_path = File.expand_path(output_path)
+    source_map = options.values["--source-map"]?.try { |path| load_source_map(File.expand_path(path)) } ||
+                 {} of String => String
+    summary = LedgerImport.run(baseline, tsv, output_path, options.flags.includes?("--dry-run"), source_map)
+    emit_result(output, "import", config, JSON.parse({
+      "baseline"       => summary.output,
+      "rows"           => summary.rows,
+      "matched"        => summary.matched,
+      "updated"        => summary.updated,
+      "unmatched"      => summary.unmatched,
+      "invalid_status" => summary.invalid_status,
+      "invalid_rows"   => summary.invalid_rows,
+    }.to_json))
+    0
+  end
+
+  private def self.worklist(args : Array(String), output : IO) : Int32
+    options = parse_options(
+      args,
+      values: %w(--config --report --limit),
+      flags: %w(--include-ported),
+      lists: [] of String,
+    )
+    config = load_config(options)
+    config_path = File.expand_path(required(options, "--config"))
+    report_path = options.values["--report"]? || default_report_path(config, config_path)
+    unless report_path
+      raise Porting::CLI::CommandError.new(
+        "missing_report",
+        "No reconciliation report configured; run `reconcile --typed` or pass --report",
+        2,
+      )
+    end
+    report = JSON.parse(File.read(File.expand_path(report_path)))
+    ledger = Porting::CLI::InventoryRead.run(config, nil)
+    document = JSON.parse(ledger["document_json"]?.try(&.as_s?) ||
+                          raise Porting::CLI::CommandError.new("invalid_inventory", "Inventory returned no document", 1))
+    units = Porting::App::Worklist.units(report, document, options.flags.includes?("--include-ported"))
+    if limit = options.values["--limit"]?.try(&.to_i?)
+      units = units.first(limit) if limit > 0
+    end
+
+    emit_result(output, "worklist", config, JSON.parse({
+      "report" => File.expand_path(report_path),
+      "units"  => units.map do |unit|
+        {
+          "id"              => unit.id,
+          "priority"        => unit.priority,
+          "mapping_status"  => unit.mapping_status,
+          "target_id"       => unit.target_id,
+          "recorded_status" => unit.recorded_status,
+          "reasons"         => unit.reasons,
+        }
+      end,
+    }.to_json))
+    0
+  end
+
+  private def self.default_report_path(config : Porting::CLI::Configuration, config_path : String) : String?
+    workflow = config.workflow
+    planning = workflow.try { |value| value["planning"]? }
+    reconciliation = planning.try { |value| value["reconciliation"]? }
+    source = reconciliation.try { |value| value["source"]? }.try(&.as_s?)
+    return nil unless source
+    File.join(File.dirname(config.resolve(source)), "report.json")
+  end
+
+  private def self.typed_reconcile(args : Array(String), output : IO) : Int32
+    {% unless flag?(:porting_native) && flag?(:porting_sqlite) %}
+      raise Porting::CLI::CommandError.new(
+        "capability_unavailable",
+        "Typed reconciliation requires -Dporting_native -Dporting_sqlite",
+        3,
+      )
+    {% end %}
+    options = parse_options(
+      args,
+      values: %w(--config --source-language --target-language --rules --out --grammar-dir),
+      flags: %w(--typed),
+      lists: %w(--include --exclude --target-include --target-exclude --scope),
+    )
+    config = load_config(options)
+    config_path = File.expand_path(required(options, "--config"))
+    source = required(options, "--source-language")
+    target = options.values["--target-language"]? || "crystal"
+    grammar = Catalog.grammar_directory(options.values["--grammar-dir"]?)
+    Catalog.validate_grammars!(grammar, source)
+    Catalog.validate_grammars!(grammar, target)
+    includes = options.lists["--include"]
+    excludes = options.lists["--exclude"]
+    target_includes = options.lists["--target-include"]
+    target_excludes = options.lists["--target-exclude"]
+    output_path = File.expand_path(options.values["--out"]? ||
+                                   File.join(File.dirname(config_path), "plans", "generated", "parity", source))
+    Dir.mkdir_p(output_path)
+
+    source_declarations = declaration_snapshot(config, "source", source, includes, excludes, grammar)
+    target_declarations = declaration_snapshot(config, "target", target, target_includes, target_excludes, grammar)
+    source_path = File.join(output_path, "source.entities.json")
+    target_path = File.join(output_path, "target.entities.json")
+    File.write(source_path, source_declarations.document.to_pretty_json + "\n")
+    File.write(target_path, target_declarations.document.to_pretty_json + "\n")
+    warnings = source_declarations.warnings + target_declarations.warnings
+
+    rules = options.values["--rules"]? ||
+            File.join(File.dirname(config_path), "plans", "parity_rules.yml")
+    rules = File.expand_path(rules)
+    unless File.file?(rules)
+      raise Porting::CLI::CommandError.new("invalid_configuration", "Rules file not found: #{rules}", 2)
+    end
+    scope = options.lists["--scope"]
+    if scope.empty?
+      inventory = Porting::CLI::InventoryRead.run(config, nil)
+      text = inventory["document_json"]?.try(&.as_s?) ||
+             raise Porting::CLI::CommandError.new("invalid_inventory", "Inventory returned no document", 1)
+      scope = (JSON.parse(text)["rows"]?.try(&.as_a?) || [] of JSON::Any).compact_map do |row|
+        row["id"]?.try(&.as_s?)
+      end
+    end
+    update_planning(config_path, source_path, target_path, rules, scope)
+    reloaded = Porting::CLI::Configuration.load(config_path)
+    report = Porting::CLI::Workflow.run("reconcile", reloaded, nil)
+    report_hash = report.as_h
+    report_hash["warnings"] = JSON.parse(warnings.to_json)
+    final_report = JSON.parse(report_hash.to_json)
+    File.write(File.join(output_path, "report.json"), final_report.to_pretty_json + "\n")
+    emit_result(output, "reconcile", reloaded, final_report)
+    0
+  end
+
+  private def self.with_scoped_config(config : Porting::CLI::Configuration, side : String, language : String,
+                                      includes : Array(String), excludes : Array(String), grammar : String,
+                                      & : Porting::CLI::Configuration -> Nil) : Nil
+    registrations = Catalog.registrations(language)
+    grammar_directories = {} of String => String
+    registrations.each { |row| grammar_directories[row["grammar_language"]] = grammar }
+    document = {
+      "version"     => 1,
+      "source_root" => config.source_root,
+      "target_root" => config.target_root,
+      "native"      => {
+        "parser"              => "tree-sitter",
+        "registrations"       => registrations,
+        "grammar_directories" => grammar_directories,
+        "scope"               => {
+          "root"             => side,
+          "language"         => language,
+          "include_paths"    => includes.empty? ? ["."] : includes,
+          "exclude_patterns" => excludes,
+        },
+      },
+    }
+    path = File.tempname("porting-scope", ".json")
+    File.write(path, document.to_json)
+    begin
+      yield Porting::CLI::Configuration.load(path)
+    ensure
+      File.delete(path) if File.exists?(path)
+    end
+  end
+
+  private def self.declaration_snapshot(config : Porting::CLI::Configuration, side : String, language : String,
+                                        includes : Array(String), excludes : Array(String),
+                                        grammar : String) : DeclarationSnapshot
+    snapshot = JSON.parse("null")
+    warnings = [] of String
+    with_scoped_config(config, side, language, includes, excludes, grammar) do |scoped|
+      if Catalog::TYPED_LANGUAGES.includes?(language)
+        data = typed(scoped)
+        snapshot = Manifest.snapshot(data)
+        warnings = typed_warnings(data)
+      else
+        data = discover(scoped)
+        items = Manifest.items(data, "source", false, Catalog::DEFAULT_KINDS)
+        snapshot = Manifest.discovery_snapshot(items)
+        warnings = discovery_warnings(data)
+      end
+      nil
+    end
+    DeclarationSnapshot.new(snapshot, warnings)
+  end
+
+  private def self.typed_warnings(data : JSON::Any) : Array(String)
+    files = data["files"]?.try(&.as_a?) || [] of JSON::Any
+    files.compact_map do |file|
+      status = file["status"]?.try(&.as_s?)
+      next if status == "ok"
+      "#{file["path"]?.try(&.as_s?) || "unknown file"}: typed extraction #{status}"
+    end
+  end
+
+  private def self.discover(config : Porting::CLI::Configuration) : JSON::Any
+    {% if flag?(:porting_native) %}
+      begin
+        Porting::CLI::Native.run("discover", config, nil)
+      rescue error : Porting::CLI::CommandError
+        details = error.details
+        if error.code == "discovery_incomplete" && details
+          details
+        else
+          raise error
+        end
+      end
+    {% else %}
+      raise Porting::CLI::CommandError.new("capability_unavailable", "Discovery requires -Dporting_native", 3)
+    {% end %}
+  end
+
+  private def self.discovery_warnings(data : JSON::Any) : Array(String)
+    reports = data["test_reports"]?.try(&.as_a?) || [] of JSON::Any
+    failed = reports.count { |report| report["status"]?.try(&.as_s?) != "ok" }
+    return [] of String if failed.zero?
+    ["declaration discovery is complete; #{failed} test-provider report(s) failed"]
+  end
+
+  private def self.typed(config : Porting::CLI::Configuration) : JSON::Any
+    {% if flag?(:porting_native) && flag?(:porting_sqlite) %}
+      begin
+        Porting::CLI::Native.run("typed", config, nil)
+      rescue error : Porting::CLI::CommandError
+        details = error.details
+        if error.code == "typed_extraction_incomplete" && details
+          details
+        else
+          raise error
+        end
+      end
+    {% else %}
+      raise Porting::CLI::CommandError.new(
+        "capability_unavailable",
+        "Typed extraction requires -Dporting_native -Dporting_sqlite",
+        3,
+      )
+    {% end %}
+  end
+
+  private def self.update_planning(config_path : String, source : String, target : String,
+                                   rules : String, scope : Array(String)) : Nil
+    document = JSON.parse(File.read(config_path)).as_h
+    workflow = document["workflow"]?.try(&.as_h?) || {} of String => JSON::Any
+    planning = workflow["planning"]?.try(&.as_h?) || {} of String => JSON::Any
+    base = File.dirname(File.expand_path(config_path))
+    planning["reconciliation"] = JSON.parse({
+      "source" => relative(source, base),
+      "target" => relative(target, base),
+      "rules"  => relative(rules, base),
+    }.to_json)
+    planning["scope"] = JSON.parse(scope.to_json)
+    workflow["planning"] = JSON.parse(planning.to_json)
+    document["workflow"] = JSON.parse(workflow.to_json)
+    File.write(config_path, JSON.parse(document.to_json).to_pretty_json + "\n")
+  end
+
+  private def self.relative(path : String, base : String) : String
+    path = File.expand_path(path)
+    base = File.expand_path(base)
+    separator = File::SEPARATOR.to_s
+    prefix = base.ends_with?(separator) ? base : base + separator
+    path.starts_with?(prefix) ? path[prefix.size..] : path
+  end
+
+  private def self.document_kinds(document : JSON::Any) : Set(String)
+    kinds = Set(String).new
+    if raw = document["kinds"]?
+      if array = raw.as_a?
+        array.each do |value|
+          kind = value.as_s?
+          kinds << kind if kind
+        end
+      end
+    end
+    kinds.empty? ? Set.new(Catalog::DEFAULT_KINDS) : kinds
+  end
+
+  private def self.git_revision(root : String) : String
+    io = IO::Memory.new
+    status = Process.run("git", ["-C", root, "rev-parse", "HEAD"], output: io, error: IO::Memory.new)
+    status.success? ? io.to_s.strip : "unknown"
+  rescue
+    "unknown"
+  end
+
+  # The curated planning scope, when the configuration declares one. Audit uses
+  # it to ignore symbols from vendored trees, examples and generated code.
+  private def self.configured_scope(config : Porting::CLI::Configuration) : Array(String)?
+    planning = config.workflow.try(&.["planning"]?)
+    return nil unless planning
+    raw = planning["scope"]?
+    return nil unless raw
+    values = raw.as_a?
+    return nil unless values
+    values.compact_map(&.as_s?)
+  end
+
+  private def self.load_config(options : Options) : Porting::CLI::Configuration
+    Porting::CLI::Configuration.load(File.expand_path(required(options, "--config")))
+  end
+
+  private def self.parse_options(args : Array(String), *, values : Array(String), flags : Array(String),
+                                 lists : Array(String)) : Options
+    options = Options.new
+    index = 0
+    while index < args.size
+      argument = args[index]
+      if flags.includes?(argument)
+        options.flags << argument
+        index += 1
+      elsif values.includes?(argument) || lists.includes?(argument)
+        if index + 1 >= args.size || args[index + 1].starts_with?("--")
+          raise Porting::CLI::CommandError.new("usage_error", "Expected a value after #{argument}", 2)
+        end
+        value = args[index + 1]
+        if lists.includes?(argument)
+          options.lists[argument] << value
+        else
+          if options.values.has_key?(argument)
+            raise Porting::CLI::CommandError.new("usage_error", "Duplicate option #{argument}", 2)
+          end
+          options.values[argument] = value
+        end
+        index += 2
+      else
+        raise Porting::CLI::CommandError.new("usage_error", "Unknown option #{argument}", 2)
+      end
+    end
+    options
+  end
+
+  private def self.required(options : Options, name : String) : String
+    options.values[name]? ||
+      raise Porting::CLI::CommandError.new("usage_error", "Expected #{name} VALUE", 2)
+  end
+
+  private def self.emit_result(output : IO, command : String, config : Porting::CLI::Configuration, result : JSON::Any) : Nil
+    output.puts({version: Porting::CLI::VERSION, command: command, config_sha256: config.fingerprint, result: result}.to_json)
+  end
+
+  private def self.emit_error(output : IO, command : String?, code : String, message : String?, details : JSON::Any?) : Nil
+    output.puts({version: Porting::CLI::VERSION, command: command, error: {code: code, message: message, details: details}}.to_json)
+  end
+
+  private def self.usage(program_name : String) : String
+    <<-TEXT
+    Usage: #{program_name} capabilities
+           #{program_name} <command> --config PATH [--request PATH]
+           #{program_name} baseline --config PATH --language LANG --out FILE [--kinds LIST] [options]
+           #{program_name} export --config PATH --out FILE
+           #{program_name} audit --config PATH --language LANG [options]
+           #{program_name} import --config PATH --baseline FILE --tsv FILE [--out FILE] [--source-map FILE]
+           #{program_name} worklist --config PATH [--report FILE] [--limit N]
+           #{program_name} reconcile --typed --config PATH --source-language LANG [options]
+
+    Commands: baseline, audit, export, import, worklist, discover, typed, inventory, initialize,
+              verify, check, update, complete, refresh, migrate, reconcile, plan
+    TEXT
+  end
+end

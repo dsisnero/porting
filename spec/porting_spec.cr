@@ -1,0 +1,407 @@
+require "./spec_helper"
+require "file_utils"
+
+private def run_porting(arguments : Array(String), chdir : String? = nil)
+  target = {% if flag?(:win32) %} "porting.exe" {% else %} "porting" {% end %}
+  executable = File.expand_path("../bin/#{target}", __DIR__)
+  output = IO::Memory.new
+  errors = IO::Memory.new
+  status = Process.run(executable, arguments, output: output, error: errors, chdir: chdir)
+  {status.exit_code, output.to_s, errors.to_s}
+end
+
+describe "porting" do
+  it "uses its executable name in help" do
+    status, stdout, stderr = run_porting(["--help"])
+    status.should eq(0)
+    stderr.should be_empty
+    stdout.lines.first.should eq("Usage: porting capabilities")
+  end
+
+  it "reports protocol v1 and the compiled backend capabilities" do
+    status, stdout, stderr = run_porting(["capabilities"])
+    status.should eq(0)
+    stderr.should be_empty
+    response = JSON.parse(stdout)
+    response["version"].as_i.should eq(1)
+    response["command"].as_s.should eq("capabilities")
+    result = response["result"]
+    result["capability"].as_s.should eq("porting.cli-v1")
+    result["commands"].as_a.map(&.as_s).should contain("inventory")
+    result["native_discovery"].as_bool.should eq({{ flag?(:porting_native) }})
+    result["sqlite"].as_bool.should eq({{ flag?(:porting_sqlite) }})
+    result["typed_extraction"].as_bool.should eq({{ flag?(:porting_native) && flag?(:porting_sqlite) }})
+    result["process_backend"].as_bool.should eq({{ flag?(:porting_process) }})
+    {% if flag?(:win32) %}
+      result["process_verification"].as_bool.should be_false
+    {% elsif flag?(:porting_process) && (flag?(:darwin) || (flag?(:linux) && !flag?(:musl) && !flag?(:android))) %}
+      result["process_verification"].as_bool.should be_true
+    {% end %}
+  end
+
+  it "reads an inventory with paths relative to its versioned config" do
+    directory = File.tempname("porting-spec")
+    begin
+      project = File.join(directory, "project")
+      Dir.mkdir_p(project)
+      File.write(File.join(project, "inventory.tsv"),
+        "# source_id\tkind\tstatus\tcrystal_refs\ttarget_symbol\ttest_refs\tnotes\n" \
+        "src/work.ts::function::work\tfunction\tmissing\t-\t-\t-\t-\n")
+      path = File.join(project, "porting.json")
+      config = {
+        version:     1,
+        source_root: ".",
+        target_root: ".",
+        inventory:   {format: "legacy_tsv", path: "inventory.tsv"},
+      }.to_json
+      File.write(path, config)
+
+      status, stdout, stderr = run_porting(["inventory", "--config", path], chdir: directory)
+      status.should eq(0)
+      stderr.should be_empty
+      response = JSON.parse(stdout)
+      response["config_sha256"].as_s.should eq(Digest::SHA256.hexdigest(config))
+      result = response["result"]
+      result["row_count"].as_i.should eq(1)
+      result["provenance"]["format"].as_s.should eq("legacy_tsv")
+    ensure
+      FileUtils.rm_rf(directory)
+    end
+  end
+
+  it "propagates the engine's versioned usage error and exit status" do
+    status, stdout, stderr = run_porting(["inventory"])
+    status.should eq(2)
+    stdout.should be_empty
+    response = JSON.parse(stderr)
+    response["version"].as_i.should eq(1)
+    response["command"].as_s.should eq("inventory")
+    response["error"]["code"].as_s.should eq("usage_error")
+  end
+end
+
+describe "porting app commands" do
+  it "lists the app commands in help" do
+    status, stdout, stderr = run_porting(["--help"])
+    status.should eq(0)
+    stderr.should be_empty
+    stdout.should contain("baseline")
+    stdout.should contain("audit")
+    stdout.should contain("export")
+  end
+
+  it "reports export in capabilities" do
+    status, stdout, stderr = run_porting(["capabilities"])
+    status.should eq(0)
+    stderr.should be_empty
+    commands = JSON.parse(stdout)["result"]["commands"].as_a.map(&.as_s)
+    commands.should contain("export")
+    {% unless flag?(:porting_native) %}
+      commands.should_not contain("baseline")
+      commands.should_not contain("audit")
+    {% end %}
+  end
+
+  it "exports the configured ledger as JSON" do
+    directory = File.tempname("porting-export-spec")
+    begin
+      project = File.join(directory, "project")
+      Dir.mkdir_p(File.join(project, "plans", "inventory"))
+      inventory = File.join(project, "plans", "inventory", "go_baseline.json")
+      File.write(inventory, {
+        schema_version: 1,
+        kinds:          ["function"],
+        rows:           [{
+          id:         "main.go::function::Add",
+          subject:    {kind: "function", name: "Add"},
+          decision:   {recorded_status: "missing"},
+          references: [] of String,
+        }],
+      }.to_json)
+      path = File.join(project, "porting.json")
+      File.write(path, {
+        version:     1,
+        source_root: ".",
+        target_root: ".",
+        inventory:   {format: "json", path: "plans/inventory/go_baseline.json"},
+      }.to_json)
+      exported = File.join(project, "exported.json")
+
+      status, stdout, stderr = run_porting(["export", "--config", path, "--out", exported])
+      status.should eq(0)
+      stderr.should be_empty
+      JSON.parse(stdout)["result"]["rows"].as_i.should eq(1)
+      JSON.parse(File.read(exported))["rows"].as_a.size.should eq(1)
+    ensure
+      FileUtils.rm_rf(directory)
+    end
+  end
+
+  {% unless flag?(:porting_native) %}
+    it "requires a native build for baseline" do
+      status, stdout, stderr = run_porting(["baseline"])
+      status.should eq(3)
+      stdout.should be_empty
+      JSON.parse(stderr)["error"]["code"].as_s.should eq("capability_unavailable")
+    end
+  {% end %}
+end
+
+{% if flag?(:porting_native) %}
+  if ENV["PORTING_GRAMMAR_DIR"]? || Dir.exists?(File.expand_path("../grammars", __DIR__))
+    describe "porting parity commands" do
+      it "generates a baseline, seeds the store and audits the ledger" do
+        directory = File.tempname("porting-parity-spec")
+        begin
+          project = File.join(directory, "project")
+          Dir.mkdir_p(File.join(project, "source"))
+          File.write(File.join(project, "source", "main.go"),
+            "package demo\n\nfunc Add(a int, b int) int { return a + b }\n")
+          config = File.join(project, "porting.json")
+          File.write(config, {
+            version:     1,
+            source_root: "source",
+            target_root: ".",
+            inventory:   {format: "sqlite", path: "plans/project"},
+          }.to_json)
+          baseline = File.join(project, "plans", "inventory", "go_baseline.json")
+
+          status, stdout, stderr = run_porting(
+            ["baseline", "--config", config, "--language", "go", "--out", baseline],
+            chdir: project,
+          )
+          status.should eq(0)
+          stderr.should be_empty
+          JSON.parse(stdout)["result"]["rows"].as_i.should eq(1)
+          File.file?(baseline).should be_true
+
+          request = File.join(project, "init.json")
+          File.write(request, {version: 1, store: "project",
+                               seed: "plans/inventory/go_baseline.json"}.to_json)
+          status, _stdout, stderr = run_porting(
+            ["initialize", "--config", config, "--request", request],
+            chdir: project,
+          )
+          status.should eq(0)
+          stderr.should be_empty
+
+          status, stdout, stderr = run_porting(["audit", "--config", config, "--language", "go"], chdir: project)
+          status.should eq(0)
+          stderr.should be_empty
+          result = JSON.parse(stdout)["result"]
+          result["rows"].as_i.should eq(1)
+          result["missing"].as_a.should be_empty
+          result["errors"].as_a.should be_empty
+        ensure
+          FileUtils.rm_rf(directory)
+        end
+      end
+    end
+
+    it "only requires rows for symbols in the configured planning scope" do
+      directory = File.tempname("porting-scope-spec")
+      begin
+        project = File.join(directory, "project")
+        Dir.mkdir_p(File.join(project, "source", "vendored"))
+        File.write(File.join(project, "source", "main.go"),
+          "package demo\n\nfunc Add(a int, b int) int { return a + b }\n")
+        File.write(File.join(project, "source", "vendored", "lib.go"),
+          "package demo\n\nfunc External() int { return 1 }\n")
+        Dir.mkdir_p(File.join(project, "plans", "inventory"))
+        baseline = File.join(project, "plans", "inventory", "go_baseline.json")
+        File.write(baseline, {
+          schema_version: 1,
+          kinds:          ["function"],
+          rows:           [
+            {id:         "main.go::function::Add",
+             subject:    {kind: "function", name: "Add"},
+             decision:   {recorded_status: "missing"},
+             references: [] of String},
+          ],
+        }.to_json)
+
+        config = File.join(project, "porting.json")
+        File.write(config, {
+          version:     1,
+          source_root: "source",
+          target_root: ".",
+          inventory:   {format: "sqlite", path: "plans/project"},
+        }.to_json)
+        request = File.join(project, "init.json")
+        File.write(request, {version: 1, store: "project",
+                             seed: "plans/inventory/go_baseline.json"}.to_json)
+        status, _stdout, stderr = run_porting(
+          ["initialize", "--config", config, "--request", request],
+          chdir: project,
+        )
+        status.should eq(0)
+        stderr.should be_empty
+
+        status, stdout, stderr = run_porting(["audit", "--config", config, "--language", "go"], chdir: project)
+        status.should eq(1)
+        stdout.should be_empty
+        JSON.parse(stderr)["error"]["details"]["missing"].as_a.map(&.as_s)
+          .should contain("vendored/lib.go::function::External")
+
+        scoped_config = File.join(project, "porting-scoped.json")
+        File.write(scoped_config, {
+          version:     1,
+          source_root: "source",
+          target_root: ".",
+          inventory:   {format: "sqlite", path: "plans/project"},
+          workflow:    {planning: {scope: ["main.go::function::Add"]}},
+        }.to_json)
+
+        status, stdout, stderr = run_porting(
+          ["audit", "--config", scoped_config, "--language", "go"],
+          chdir: project,
+        )
+        status.should eq(0)
+        stderr.should be_empty
+        result = JSON.parse(stdout)["result"]
+        result["rows"].as_i.should eq(1)
+        result["discovered"].as_i.should eq(1)
+        result["missing"].as_a.should be_empty
+        result["stale"].as_a.should be_empty
+        result["warnings"].as_a.should be_empty
+
+        unknown_scope = File.join(project, "porting-unknown-scope.json")
+        File.write(unknown_scope, {
+          version:     1,
+          source_root: "source",
+          target_root: ".",
+          inventory:   {format: "sqlite", path: "plans/project"},
+          workflow:    {planning: {scope: ["main.go::function::Missing"]}},
+        }.to_json)
+        status, stdout, stderr = run_porting(
+          ["audit", "--config", unknown_scope, "--language", "go"],
+          chdir: project,
+        )
+        status.should eq(1)
+        stdout.should be_empty
+        JSON.parse(stderr)["error"]["details"]["errors"].as_a.map(&.as_s)
+          .should contain("scoped symbol not discovered: main.go::function::Missing")
+      ensure
+        FileUtils.rm_rf(directory)
+      end
+    end
+  end
+{% end %}
+
+describe "porting import" do
+  it "imports a legacy ledger by path and symbol" do
+    directory = File.tempname("porting-import-spec")
+    begin
+      project = File.join(directory, "project")
+      Dir.mkdir_p(File.join(project, "plans", "inventory"))
+      baseline = File.join(project, "plans", "inventory", "go_baseline.json")
+      File.write(baseline, {
+        schema_version: 1,
+        kinds:          ["function"],
+        rows:           [
+          {id:         "vendor/huh/form.go::function::NewForm",
+           subject:    {kind: "function", name: "NewForm"},
+           decision:   {recorded_status: "missing"},
+           references: [] of String},
+          {id:         "vendor/huh/form.go::function::NewGroup",
+           subject:    {kind: "function", name: "NewGroup"},
+           decision:   {recorded_status: "missing"},
+           references: [] of String},
+        ],
+      }.to_json)
+      legacy = File.join(project, "legacy.tsv")
+      File.write(legacy, <<-TSV)
+        id\tkind\tpath\tsymbol\tstatus\t-\tnotes
+        vendor/huh/form.go:NewForm\tfunc\tvendor/huh/form.go\tNewForm\tported\t-\tported form
+        TSV
+      config = File.join(project, "porting.json")
+      File.write(config, {version: 1, source_root: ".", target_root: "."}.to_json)
+      merged = File.join(project, "merged.json")
+      source_map = File.join(project, "source-map.json")
+      File.write(source_map, {"vendor/huh/form.go" => "src/huh/form.cr"}.to_json)
+
+      status, stdout, stderr = run_porting(
+        ["import", "--config", config, "--baseline", baseline, "--tsv", legacy,
+         "--out", merged, "--source-map", source_map],
+      )
+      status.should eq(0)
+      stderr.should be_empty
+      result = JSON.parse(stdout)["result"]
+      result["matched"].as_i.should eq(1)
+      result["unmatched"].as_a.should be_empty
+      rows = JSON.parse(File.read(merged))["rows"].as_a
+      form = rows.find { |row| row["id"].as_s.ends_with?("NewForm") }.not_nil!
+      form["decision"]["recorded_status"].as_s.should eq("ported")
+      form["decision"]["notes"].as_s.should eq("ported form")
+      form["references"].as_a.size.should eq(1)
+      form["references"][0]["locator"].as_s.should eq("src/huh/form.cr")
+      rows.find { |row| row["id"].as_s.ends_with?("NewGroup") }.not_nil!["decision"]["recorded_status"].as_s.should eq("missing")
+    ensure
+      FileUtils.rm_rf(directory)
+    end
+  end
+end
+
+describe "porting worklist" do
+  it "prioritizes structural gaps without completion assessments" do
+    directory = File.tempname("porting-worklist-spec")
+    begin
+      project = File.join(directory, "project")
+      Dir.mkdir_p(File.join(project, "plans", "inventory"))
+      inventory = File.join(project, "plans", "inventory", "go.json")
+      File.write(inventory, {
+        schema_version: 1,
+        kinds:          ["function"],
+        rows:           [
+          {id: "src/a.go::function::A", subject: {kind: "function", name: "A"},
+           decision: {recorded_status: "missing"}, references: [] of String},
+          {id: "src/c.go::function::C", subject: {kind: "function", name: "C"},
+           decision: {recorded_status: "missing"}, references: [] of String},
+          {id: "src/d.go::function::D", subject: {kind: "function", name: "D"},
+           decision: {recorded_status: "ported"},
+           references: [{role: "implementation", locator: "src/d.cr", scheme: "path"}]},
+        ],
+      }.to_json)
+      report = File.join(project, "report.json")
+      File.write(report, {
+        status:   "partial",
+        mappings: [
+          {source_id: "src/d.go::function::D", status: "matched", target_id: "src/d.cr::method::D"},
+          {source_id: "src/c.go::function::C", status: "matched", target_id: "src/c.cr::method::C"},
+          {source_id: "src/b.go::function::B", status: "ambiguous", target_id: nil},
+          {source_id: "src/a.go::function::A", status: "unmapped_source", target_id: nil},
+        ],
+        diagnostics: [] of String,
+      }.to_json)
+      config = File.join(project, "porting.json")
+      File.write(config, {
+        version:     1,
+        source_root: ".",
+        target_root: ".",
+        inventory:   {format: "json", path: "plans/inventory/go.json"},
+      }.to_json)
+
+      status, stdout, stderr = run_porting(
+        ["worklist", "--config", config, "--report", report],
+      )
+      status.should eq(0)
+      stderr.should be_empty
+      units = JSON.parse(stdout)["result"]["units"].as_a
+      units.map { |unit| unit["id"].as_s }.should eq([
+        "src/a.go::function::A",
+        "src/b.go::function::B",
+        "src/c.go::function::C",
+      ])
+      units.map { |unit| unit["priority"].as_i }.should eq([0, 1, 2])
+
+      status, stdout, _stderr = run_porting(
+        ["worklist", "--config", config, "--report", report, "--include-ported"],
+      )
+      status.should eq(0)
+      JSON.parse(stdout)["result"]["units"].as_a.map { |unit| unit["id"].as_s }
+        .should contain("src/d.go::function::D")
+    ensure
+      FileUtils.rm_rf(directory)
+    end
+  end
+end
