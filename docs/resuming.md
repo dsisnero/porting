@@ -39,6 +39,12 @@ shard.
   repository. The resolver is `skills/porting-parity/scripts/resolve.rb`
   (Ruby 2.6+), every platform ships `porting-<platform>.tar.gz`, and
   `scripts/release_assets.rb` writes the manifest, archive and checksum.
+- The skill is published at `skills-v0.1.1` (the Ruby conversion; `skills-v0.1.0`
+  was the earlier Python one). `gh skill install dsisnero/porting
+  porting-parity` resolves that tag and installs all nine files, and
+  `ruby scripts/verify_skill_release.rb skills-v0.1.1` matches the GitHub
+  tarball, passes the archived fixtures, and reports the binary step as
+  skipped because no release ships `porting-*` yet.
 
 ### Next up
 
