@@ -1,11 +1,8 @@
 # Prints the absolute path to a verified release binary.
 $ErrorActionPreference = "Stop"
-$script = Join-Path $PSScriptRoot "resolve.py"
-if (Get-Command py -ErrorAction SilentlyContinue) {
-    & py -3 $script
-} elseif (Get-Command python3 -ErrorAction SilentlyContinue) {
-    & python3 $script
-} else {
-    & python $script
+if (-not (Get-Command ruby -ErrorAction SilentlyContinue)) {
+    Write-Error "porting resolver: Ruby 2.6 or later is required (https://www.ruby-lang.org)"
+    exit 1
 }
+& ruby (Join-Path $PSScriptRoot "resolve.rb") @args
 exit $LASTEXITCODE

@@ -115,37 +115,39 @@ automatically. `PORTING_GRAMMAR_DIR` overrides that lookup for a custom bundle.
 
 Tags matching `v*` run `.github/workflows/release.yml`. It builds
 `bin/porting` with native discovery, SQLite and process backends for
-`darwin-aarch64`, `darwin-x86_64`, `linux-x86_64` and `windows-x86_64`, writes
-`porting-manifest.json` with the binary SHA-256 and capability list, and
-publishes `porting-<platform>.tar.gz` or `.zip` plus a `.sha256`.
+`darwin-aarch64`, `darwin-x86_64`, `linux-x86_64` and `windows-x86_64`. Then
+`scripts/release_assets.rb` writes `porting-manifest.json` with the binary
+SHA-256 and capability list, packs `porting-<platform>.tar.gz` and writes the
+matching `.sha256`; every platform ships the same tar.gz format so one Ruby
+extractor serves them all.
 
 The `porting-parity` skill resolves a release with
 `skills/porting-parity/scripts/resolve.sh` (or `resolve.ps1` on Windows). The
-resolver downloads the host archive, verifies the checksum and manifest
-platform, and caches the binary under `$PORTING_CACHE_DIR` (default
-`~/.cache/porting`). Without `PORTING_VERSION` it walks `gh api
-repos/<repo>/releases` newest first and takes the first published release that
-ships both `porting-<platform>.<ext>` and its `.sha256`, so releases without
-binary assets are skipped rather than breaking the resolver. Use
-`PORTING_VERSION=<tag>` to pin a release.
+resolver is Ruby (`resolve.rb`) and needs Ruby 2.6 or later. It downloads the
+host archive, verifies the checksum and manifest platform, and caches the
+binary under `$PORTING_CACHE_DIR` (default `~/.cache/porting`). Without
+`PORTING_VERSION` it walks `gh api repos/<repo>/releases` newest first and
+takes the first published release that ships both `porting-<platform>.tar.gz`
+and its `.sha256`, so releases without binary assets are skipped rather than
+breaking the resolver. Use `PORTING_VERSION=<tag>` to pin a release.
 
 Only `v*` tags start the binary release workflow. Publish the skill with a
-distinct tag (`skills-v0.1.0`) so a skill release never competes for the `v*`
+distinct tag (`skills-v0.1.1`) so a skill release never competes for the `v*`
 namespace and never becomes the tag the resolver has to reject:
 
 ```bash
 gh skill publish --dry-run
-gh skill publish --tag skills-v0.1.0
-python3 scripts/verify_skill_release.py skills-v0.1.0
+gh skill publish --tag skills-v0.1.1
+ruby scripts/verify_skill_release.rb skills-v0.1.1
 ```
 
-`verify_skill_release.py` downloads the tarball and zipball GitHub serves for
-the tag, compares every `skills/porting-parity/` file against the repository
-tree by git blob identity, runs the archived resolver fixtures from inside the
-archive, and — when a release ships the host bundle — installs that release
-through the archived resolver and checks the reported capabilities.
-`gh skill publish` creates the release through the REST API, so the tag it
-creates does not trigger the binary workflow.
+`verify_skill_release.rb` downloads the tarball GitHub serves for the tag,
+compares every `skills/porting-parity/` file against the repository tree by git
+blob identity, runs the archived resolver fixtures from inside the archive,
+and — when a release ships the host bundle — installs that release through the
+archived resolver and checks the reported capabilities. `gh skill publish`
+creates the release through the REST API, so the tag it creates does not
+trigger the binary workflow.
 
 ## Skills
 

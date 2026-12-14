@@ -42,30 +42,31 @@ Releases are the version the resolver installs from, so publishing is gated:
 
 ```bash
 gh skill publish --dry-run
-gh skill publish --tag skills-v0.1.0
-python3 scripts/verify_skill_release.py skills-v0.1.0
+gh skill publish --tag skills-v0.1.1
+ruby scripts/verify_skill_release.rb skills-v0.1.1
 ```
 
 Skill tags use `skills-v*`; `v*` stays reserved for binary releases from
 `.github/workflows/release.yml`. `gh skill publish` creates its release through
 the REST API, so its tag does not trigger the binary workflow.
 
-`scripts/verify_skill_release.py` checks the archives GitHub actually serves:
-both the tarball and zipball at the tag must contain exactly the committed
-`skills/porting-parity/` files, the archived resolver fixtures must pass from
-inside the extracted archive, and the archived resolver must install the host
-release from GitHub release assets and report the expected capabilities. Pass a
-branch name instead of a tag to check a pushed branch before publishing.
+`scripts/verify_skill_release.rb` checks the archive GitHub actually serves: the
+tarball at the tag must contain exactly the committed `skills/porting-parity/`
+files, the archived resolver fixtures must pass from inside the extracted
+archive, and the archived resolver must install the host release from GitHub
+release assets and report the expected capabilities. Pass a branch name instead
+of a tag to check a pushed branch before publishing.
 
 ## Local installation and verification
 
 Install the complete `porting-parity/` directory into the agent's local skills
-directory. The resolver requires `gh` and Python 3.10+. Build the local app
-with `make build-full` and set `PORTING_BIN` to its absolute path when testing
+directory. The resolver requires `gh` and Ruby 2.6+. Build the local app with
+`make build-full` and set `PORTING_BIN` to its absolute path when testing
 without a published release. Crystal Forge skills reference this skill for
 parity workflows and request installation when it is unavailable.
 
-Run `python3 scripts/test_release_resolver.py` for local resolver fixtures and
-`scripts/smoke_release.py <archive> <version> <platform>` to exercise an
+Run `ruby scripts/test_release_resolver.rb` for local resolver fixtures and
+`ruby scripts/smoke_release.rb <archive> <version> <platform>` to exercise an
 extracted release. Release publishing waits for the complete platform matrix
-and its extracted-archive smoke tests.
+and its extracted-archive smoke tests. Scripts in this repository are Ruby or
+Crystal only.

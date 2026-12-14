@@ -18,10 +18,7 @@ jobs:
       - uses: crystal-lang/install-crystal@v1
         with:
           crystal: latest
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - run: python scripts/test_release_resolver.py
+      - run: ruby scripts/test_release_resolver.rb
       - run: shards install --skip-postinstall --skip-executables
       - run: crystal tool format --check src spec
       - run: shards build porting

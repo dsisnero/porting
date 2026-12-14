@@ -73,23 +73,25 @@ Rust qualified identities, Java overloads and reconciliation publication.
 The full native suite needs Go, Crystal, Rust and Java grammars.
 
 ```sh
-python3 scripts/test_release_resolver.py
-python3 scripts/verify_skill_release.py [<tag>]
+ruby scripts/test_release_resolver.rb
+ruby scripts/verify_skill_release.rb [<tag>]
 actionlint .github/workflows/ci.yml .github/workflows/release.yml
 ```
 
 Resolver fixtures run without network access. The release workflow runs full
-specs and `scripts/smoke_release.py` against a freshly extracted archive before
-allowing the final publication job. Cross-platform runtime validation happens
-on the matching CI runners.
+specs, packages with `scripts/release_assets.rb`, and runs
+`scripts/smoke_release.rb` against a freshly extracted archive before allowing
+the final publication job. Cross-platform runtime validation happens on the
+matching CI runners. Every helper script is Ruby or Crystal; there is no
+Python in the repository.
 
-`scripts/verify_skill_release.py` covers the published skill archive. It
+`scripts/verify_skill_release.rb` covers the published skill archive. It
 defaults to the latest release tag and needs `gh` authentication plus network
 access, so it is a publishing gate rather than a CI job: it downloads the
-tarball and zipball GitHub serves for the ref, proves every
-`skills/porting-parity/` file matches the repository tree by git blob identity,
-runs `scripts/test_release_resolver.py` from inside the extracted archive, and
-then resolves the host release through the archived resolver. Binary coverage
-is skipped with a clear message until a release ships
-`porting-<platform>.<ext>`; after that the check installs the release and
+tarball GitHub serves for the ref, proves every `skills/porting-parity/` file
+matches the repository tree by git blob identity, runs
+`scripts/test_release_resolver.rb` from inside the extracted archive, and then
+resolves the host release through the archived resolver. Binary coverage is
+skipped with a clear message until a release ships
+`porting-<platform>.tar.gz`; after that the check installs the release and
 asserts `porting.cli-v1` with native discovery, typed extraction and SQLite.

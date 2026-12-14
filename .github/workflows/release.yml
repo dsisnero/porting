@@ -27,10 +27,6 @@ jobs:
         with:
           crystal: latest
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-
       - name: Install tree-sitter CLI
         uses: baptiste0928/cargo-install@v3
         with:
@@ -94,80 +90,20 @@ jobs:
         shell: bash
         run: crystal spec -Dporting_native -Dporting_sqlite -Dporting_process
 
-      - name: Write manifest
-        shell: bash
-        env:
-          PLATFORM: ${{ matrix.platform }}
-          EXT: ${{ matrix.ext }}
-        run: |
-          python - <<'PY'
-          import hashlib, json, os
-          from pathlib import Path
-
-          platform = os.environ["PLATFORM"]
-          root = Path("dist")
-          files = {}
-          for path in sorted(root.rglob("*")):
-              if not path.is_file() or path.name == "porting-manifest.json":
-                  continue
-              relative = path.relative_to(root).as_posix()
-              files[relative] = {
-                  "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
-                  "size": path.stat().st_size,
-              }
-          manifest = {
-              "manifest_version": 1,
-              "tool": "porting",
-              "version": os.environ.get("GITHUB_REF_NAME", "candidate"),
-              "platform": platform,
-              "capabilities": {
-                  "porting": ["cli-v1", "baseline", "audit", "export", "typed-reconcile"],
-              },
-              "grammars": sorted(path.name for path in (root / "grammars").glob("libtree-sitter-*")),
-              "files": files,
-          }
-          (Path("dist") / "porting-manifest.json").write_text(
-              json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-          PY
-
-      - name: Package
+      - name: Package release assets
         shell: bash
         env:
           PLATFORM: ${{ matrix.platform }}
         run: |
-          if [ "${{ runner.os }}" = "Windows" ]; then
-            (cd dist && 7z a "../porting-${PLATFORM}.zip" ./*)
-          else
-            tar czf "porting-${PLATFORM}.tar.gz" -C dist .
-          fi
-
-      - name: Checksum
-        shell: bash
-        env:
-          PLATFORM: ${{ matrix.platform }}
-        run: |
-          python - <<'PY'
-          import hashlib, os
-          from pathlib import Path
-
-          platform = os.environ["PLATFORM"]
-          suffix = ".zip" if os.name == "nt" else ".tar.gz"
-          name = f"porting-{platform}{suffix}"
-          digest = hashlib.sha256(Path(name).read_bytes()).hexdigest()
-          Path(name + ".sha256").write_text(f"{digest}  {name}\n", encoding="utf-8")
-          PY
+          ruby scripts/release_assets.rb --dist dist --platform "$PLATFORM" \
+            --version "$GITHUB_REF_NAME" --out .
 
       - name: Smoke test extracted release
         shell: bash
         env:
           PLATFORM: ${{ matrix.platform }}
         run: |
-          if [ "${{ runner.os }}" = "Windows" ]; then
-            archive="porting-${PLATFORM}.zip"
-          else
-            archive="porting-${PLATFORM}.tar.gz"
-          fi
-          python scripts/smoke_release.py "$archive" "$GITHUB_REF_NAME" "$PLATFORM"
+          ruby scripts/smoke_release.rb "porting-${PLATFORM}.tar.gz" "$GITHUB_REF_NAME" "$PLATFORM"
 
       - name: Upload tested release assets
         uses: actions/upload-artifact@v4
@@ -176,8 +112,6 @@ jobs:
           path: |
             porting-*.tar.gz
             porting-*.tar.gz.sha256
-            porting-*.zip
-            porting-*.zip.sha256
           if-no-files-found: error
 
   publish:

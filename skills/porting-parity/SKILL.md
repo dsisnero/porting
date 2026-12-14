@@ -13,9 +13,9 @@ parity library.
 
 ## Prerequisites
 
-The release resolver needs GitHub CLI (`gh`) and Python 3.10 or later
-(`python3` on POSIX; `py -3`, `python3` or `python` on Windows). It validates
-archive checksums and every cached file against the release manifest.
+The release resolver needs Ruby 2.6 or later (`ruby` on the `PATH`) and GitHub
+CLI (`gh`). It validates archive checksums and every cached file against the
+release manifest.
 
 1. A `porting` binary with native discovery, typed extraction and SQLite:
    `native_discovery`, `typed_extraction` and `sqlite` must be true:
