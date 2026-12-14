@@ -18,10 +18,10 @@ shard.
 
 ## Where we are (2026-12-14)
 
-- Chiasmus is pinned to **main** (`branch: main`; `shard.lock` resolves the
-  current main commit). The porting engine, typed extraction, CLI/package and
-  the TS/JS, Crystal-record, Rust-alias and Crystal-grammar fixes are merged
-  there; PRs #2 and #3 are merged.
+- Chiasmus is pinned to **main** (`branch: main`; `shard.lock` resolves
+  `52eb932`, the rebased PR #4 head). The porting engine, typed extraction,
+  CLI/package, TS/JS, Crystal-record, Rust-alias, Crystal-grammar and
+  adoption-ergonomics fixes are merged there; PRs #2, #3 and #4 are merged.
 - `vendor-report`, `vendor-diff` (git refs in temporary worktrees) and
   `--emit-refresh` (curated manifests, proposal, migrate template, stale
   completions) are implemented and covered by specs.
@@ -94,13 +94,13 @@ shard.
   skill now documents scope-from-ledger, status mapping, the `"completion": true`
   effect on `plan`, and worked `renames`/`consolidate`/`owner_aliases` examples
   in `templates/parity_rules.yml`.
-- The engine fixes are on `dsisnero/chiasmus.cr` branch
-  `fix/porting-adoption-ergonomics` (commit `7b1635d`), and `shard.yml` pins that
-  branch (`shard.lock` `e315b45` → `7b1635d`). Verified against the probes:
-  logos discovery failure details list the two fixture files instead of 622
-  items; bubbletea typed diagnostics name lines 662 and 224; logos import
-  matching rose from 158 to 187 of 269 IDs through generic-parameter
-  normalization; `initialize` creates a nested store path.
+- The engine fixes from PR #4 (commit `a2046b9`) and its CI repair
+  (`52eb932`) are merged to `dsisnero/chiasmus.cr` `main`; `shard.yml` is back
+  on `branch: main` and `shard.lock` records `52eb932`. Verified against the
+  probes after the repin: logos discovery failure details list the two fixture
+  files instead of 622 items and import matching is 187 of 269 IDs;
+  bubbletea typed diagnostics name lines 662 and 224; `initialize` creates a
+  nested store path.
 - `../lipgloss` and `../huh.cr` were probed with the new pin. lipgloss imports
   727 of 731 rows (4 consts in `examples/layout` are stale) with `skipped` and
   `intentional_divergence` mapped, its audit is green (895 rows, 0 errors) once
@@ -114,12 +114,9 @@ shard.
 
 ### Reset handoff
 
-The tree is clean and every change is pushed (`main` at `11e9c02` or later).
-One thing is intentionally unfinished so a fresh session starts here:
+The tree is clean and every change is pushed. Chiasmus PRs #2, #3 and #4 are
+merged and the shard pin is `branch: main` (`shard.lock` `52eb932`).
 
-- **Open PR:** [dsisnero/chiasmus.cr#4](https://github.com/dsisnero/chiasmus.cr/pull/4)
-  (`fix/porting-adoption-ergonomics`, commit `7b1635d`). `shard.yml` currently
-  pins that branch, so the repo is not on `main` until the PR merges.
 - **Probe evidence** lives in `temp/<repo>-probe/` (logos, codespan,
   bubbletea, lipgloss, huh) and is wiped by `make clean`; the numbers and
   commands are recorded above so the probes can be recreated from
@@ -127,42 +124,39 @@ One thing is intentionally unfinished so a fresh session starts here:
 
 ### Next up
 
-1. Merge [PR #4](https://github.com/dsisnero/chiasmus.cr/pull/4). Then set
-   `shard.yml` back to `branch: main`, run `shards update chiasmus`, record the
-   new main SHA in this file, and re-run the probes plus `make lint`,
-   `make test` and the flagged spec run. Do not leave the branch pin behind.
-2. Grammar fork: it currently fails two constructs that block real adoptions —
-   block-shorthand assignment (`&.setter = value`, `&.setter=(value)`; bubbletea
-   `src/tea.cr:662`, `src/tea/tty.cr:224`) and a keyword used as a macro/property
-   name (`property select : SelectKeyMap`; huh `src/huh/keymap.cr:14`, `:302`).
-   Two-line reproducers: `x.try(&.itself = 2)` and
-   `property select : Foo` inside a class. Then keep the existing pin rules.
-3. Adopt `logos`, `codespan` and `bubbletea.cr` for real once 1-2 land: one
+1. Grammar fork: the two adoption blockers — block-shorthand assignment
+   (`&.setter = value`, `&.setter=(value)`; bubbletea `src/tea.cr:662`,
+   `src/tea/tty.cr:224`) and keyword macro/property names (`property select :
+   SelectKeyMap`; huh `src/huh/keymap.cr:14`, `:302`) — are fixed on
+   `dsisnero/tree-sitter-crystal` `fix/contextual-end` at `0f12df9`. Pin that
+   commit in `grammars/manifest.json`, rebuild the bundle, and re-verify the
+   bubbletea/huh typed reconciles. Keep the existing pin rules.
+2. Adopt `logos`, `codespan` and `bubbletea.cr` for real once 1 lands: one
    branch each, scoped `porting.json` with `target_root` at the repo root, mapped
    statuses, expanded refs, audit green, merged baseline export committed, legacy
    TSVs kept as provenance.
-4. Run the `v0.1.0` bundle on clean Linux and Windows hosts (the CI runners only
+3. Run the `v0.1.0` bundle on clean Linux and Windows hosts (the CI runners only
    prove it structurally: bundled `lib/` with `$ORIGIN`, DLLs beside
    `porting.exe`). `ruby scripts/verify_skill_release.rb skills-v0.1.1` plus
    `ruby scripts/smoke_release.rb <asset> v0.1.0 <platform>` is the check.
-5. Re-publish the skill as `skills-v0.1.2`: the import flags, adoption guidance
+4. Re-publish the skill as `skills-v0.1.2`: the import flags, adoption guidance
    and rules template are already committed. `gh skill publish --dry-run`, then
    `gh skill publish --tag skills-v0.1.2`, then
    `ruby scripts/verify_skill_release.rb skills-v0.1.2`. `gh skill install`
    resolves the newest release tag, so every later `skills/porting-parity/`
    change needs the same republish.
-6. Fold the implementation loop from `crystal_forge`'s `porting-to-crystal` skill
+5. Fold the implementation loop from `crystal_forge`'s `porting-to-crystal` skill
    into this skill (see **Port behavior**), add **Navigate with chiasmus**, then
    retire that skill and fix references in `chiasmus/AGENTS.md`, `crig`, `huh`
    and the Forge skills. Forge `v1.14.0` already routes parity work here.
-7. Finish the vendor-bump ergonomics: a runner for `stale-completion.json`
+6. Finish the vendor-bump ergonomics: a runner for `stale-completion.json`
    (re-verify changed rows; the engine forbids downgrading `ported` with
    `update`), retire-only proposal handling, and optional config-scope update
    after migration.
-8. Makefile: `make test` rebuilds a flagless `bin/porting`; add a target that
+7. Makefile: `make test` rebuilds a flagless `bin/porting`; add a target that
    keeps a full build (or note the `make build-full` re-run) so sqlite commands
    do not fail after tests.
-9. Grammar fork bookkeeping: keep the pin, record the patch in
+8. Grammar fork bookkeeping: keep the pin, record the patch in
    `temp/SHARD_PATCHES.md`, and revisit an upstream PR only if asked.
 
 ## 2. Confirm the working tree
@@ -199,9 +193,9 @@ git -C ../chiasmus.cr rev-parse origin/main 2>/dev/null || true
 `branch: main` it records the main commit. If `lib/chiasmus` looks stale, run
 `shards update chiasmus` before trusting the baseline.
 
-While [PR #4](https://github.com/dsisnero/chiasmus.cr/pull/4) is open the pin is
-`branch: fix/porting-adoption-ergonomics` and `shard.lock` records `7b1635d`;
-`main` still resolves to `e315b45`. Treat that as a temporary state.
+`shard.yml` is on `branch: main`; `shard.lock` records `52eb932`, the merged
+PR #4 head. If it drifts, run `shards update chiasmus` before trusting the
+baseline.
 
 ## Verification hardening
 

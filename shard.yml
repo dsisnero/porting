@@ -11,7 +11,7 @@ targets:
 dependencies:
   chiasmus:
     github: dsisnero/chiasmus.cr
-    branch: fix/porting-adoption-ergonomics
+    branch: main
 
 crystal: '>= 1.22.3'
 license: MIT
