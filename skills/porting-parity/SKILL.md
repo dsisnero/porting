@@ -286,13 +286,16 @@ and explained in the row notes; a dropped symbol is retired with `migrate`.
 
 3. Run `baseline` again. It is a new manifest, not a ledger update.
 
-4. Run `reconcile --typed` to regenerate the source snapshot, then compare the
-   two snapshots with the ledger:
+4. When the source root is a git checkout, compare the two refs directly:
 
    ```bash
-   "$PORTING_BIN" vendor-report --config porting.json \
-     --old <old source snapshot> --new <new source snapshot> --limit 20
+   "$PORTING_BIN" vendor-diff --config porting.json --language <language> \
+     --from <old tag> --to <new tag> --limit 20
    ```
+
+   It snapshots each ref in a temporary worktree and never touches the checkout;
+   `--out DIR` keeps both snapshots plus the report. With saved snapshots, use
+   `vendor-report --old <old> --new <new>`.
 
    `changed` rows are declarations whose signature moved; a `ported` row there
    needs the change ported and re-verified (priority 0). `moved` rows pair a

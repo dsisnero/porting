@@ -404,6 +404,85 @@ describe "porting import documentation references" do
   end
 end
 
+{% if flag?(:porting_native) && flag?(:porting_sqlite) %}
+  if ENV["PORTING_GRAMMAR_DIR"]? || Dir.exists?(File.expand_path("../grammars", __DIR__))
+    describe "porting vendor diff" do
+      it "snapshots two git refs without touching the checkout" do
+        directory = File.tempname("porting-vendor-diff-spec")
+        begin
+          project = File.join(directory, "project")
+          vendor = File.join(project, "vendor")
+          Dir.mkdir_p(File.join(vendor, "old"))
+          File.write(File.join(vendor, "lib.go"), "package demo\n\nfunc Add(a int) int { return a }\n\nfunc Gone() {}\n")
+          File.write(File.join(vendor, "old", "moved.go"), "package demo\n\nfunc Moved() {}\n")
+          git = ->(args : Array(String)) do
+            output = IO::Memory.new
+            status = Process.run("git", ["-C", vendor] + args, output: output, error: output)
+            status.success? || raise "git #{args.join(" ")} failed: #{output.to_s}"
+          end
+          git.call(["init", "-q"])
+          git.call(["config", "user.email", "spec@example.com"])
+          git.call(["config", "user.name", "Spec"])
+          git.call(["add", "."])
+          git.call(["commit", "-q", "--no-verify", "-m", "vendor fixture v1"])
+          from = IO::Memory.new
+          Process.run("git", ["-C", vendor, "rev-parse", "HEAD"], output: from)
+
+          File.write(File.join(vendor, "lib.go"), "package demo\n\nfunc Add(a int64) int64 { return a }\n\nfunc New() {}\n")
+          File.delete(File.join(vendor, "old", "moved.go"))
+          File.write(File.join(vendor, "moved.go"), "package demo\n\nfunc Moved() {}\n")
+          git.call(["add", "-A"])
+          git.call(["commit", "-q", "--no-verify", "-m", "vendor fixture v2"])
+          to = IO::Memory.new
+          Process.run("git", ["-C", vendor, "rev-parse", "HEAD"], output: to)
+          status_output = IO::Memory.new
+          Process.run("git", ["-C", vendor, "status", "--porcelain"], output: status_output)
+
+          Dir.mkdir_p(File.join(project, "plans", "inventory"))
+          File.write(File.join(project, "plans", "inventory", "ledger.json"), {
+            schema_version: 1,
+            kinds:          ["function"],
+            rows:           [
+              {id: "lib.go::function::Add", subject: {kind: "function", name: "Add"},
+               decision: {recorded_status: "ported"}, references: [] of String},
+              {id: "lib.go::function::Gone", subject: {kind: "function", name: "Gone"},
+               decision: {recorded_status: "ported"}, references: [] of String},
+              {id: "old/moved.go::function::Moved", subject: {kind: "function", name: "Moved"},
+               decision: {recorded_status: "ported"}, references: [] of String},
+            ],
+          }.to_json)
+          config = File.join(project, "porting.json")
+          File.write(config, {
+            version:     1,
+            source_root: "vendor",
+            target_root: ".",
+            inventory:   {format: "json", path: "plans/inventory/ledger.json"},
+          }.to_json)
+
+          status, stdout, stderr = run_porting(
+            ["vendor-diff", "--config", config, "--language", "go",
+             "--from", from.to_s.strip, "--to", to.to_s.strip],
+            chdir: project,
+          )
+          status.should eq(0), stderr
+          stderr.should be_empty
+          result = JSON.parse(stdout)["result"]
+          result["changed"].as_i.should eq(1)
+          result["moved"].as_i.should eq(1)
+          result["retired"].as_i.should eq(1)
+          result["added"].as_i.should eq(1)
+          result["units"].as_a.map { |unit| unit["change"].as_s }
+            .should eq(["changed", "moved", "retired", "added"])
+
+          status_output.to_s.should be_empty
+        ensure
+          FileUtils.rm_rf(directory)
+        end
+      end
+    end
+  end
+{% end %}
+
 describe "porting vendor report" do
   it "classifies changed, retired and added declarations against the ledger" do
     directory = File.tempname("porting-vendor-report-spec")

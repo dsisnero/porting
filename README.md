@@ -132,8 +132,16 @@ with a JSON input error.
 and namespace rows. Pass `--include-tests` to include inventory kinds and
 `--include-untracked` to see discovered symbols that have no ledger row.
 
-After moving a vendor pin, compare the saved and new typed snapshots to see the
-ledger work the bump creates:
+After moving a vendor pin, point at the two git refs and let the CLI snapshot
+them in temporary worktrees (the checkout is untouched):
+
+```sh
+bin/porting vendor-diff --config porting.json --language rust \
+  --from v0.44.0 --to v0.47.2 --limit 20
+```
+
+It runs the same classification as `vendor-report`; `--out DIR` also writes both
+snapshots and the report for review. To compare saved snapshots instead:
 
 ```sh
 bin/porting vendor-report --config porting.json \

@@ -68,6 +68,8 @@ module Porting::App
       worklist(args.skip(1), output)
     when "vendor-report"
       vendor_report(args.skip(1), output)
+    when "vendor-diff"
+      vendor_diff(args.skip(1), output)
     when "reconcile"
       if args.includes?("--typed")
         typed_reconcile(args.skip(1), output)
@@ -122,6 +124,7 @@ module Porting::App
     commands << "import"
     commands << "worklist"
     commands << "vendor-report"
+    commands << "vendor-diff" if native && sqlite
     commands.uniq!
     commands.sort!
     result["commands"] = JSON.parse(commands.to_json)
@@ -327,6 +330,135 @@ module Porting::App
       end,
     }.to_json))
     0
+  end
+
+  # Materializes two git refs of the source tree, snapshots their typed
+  # declarations and reports the ledger work the difference creates. The
+  # source checkout is never modified: each ref is read through a temporary
+  # git worktree.
+  private def self.vendor_diff(args : Array(String), output : IO) : Int32
+    {% unless flag?(:porting_native) && flag?(:porting_sqlite) %}
+      raise Porting::CLI::CommandError.new(
+        "capability_unavailable", "Vendor diff requires -Dporting_native -Dporting_sqlite", 3)
+    {% end %}
+    options = parse_options(
+      args,
+      values: %w(--config --language --from --to --out --limit --grammar-dir),
+      flags: %w(--include-tests),
+      lists: %w(--include --exclude),
+    )
+    config = load_config(options)
+    language = required(options, "--language")
+    grammar = Catalog.grammar_directory(options.values["--grammar-dir"]?)
+    Catalog.validate_grammars!(grammar, language)
+    from_ref = options.values["--from"]?
+    to_ref = options.values["--to"]?
+    unless from_ref || to_ref
+      raise Porting::CLI::CommandError.new("usage_error", "Expected --from REF or --to REF", 2)
+    end
+    from_ref ||= "HEAD"
+    to_ref ||= "HEAD"
+    includes = options.lists["--include"]
+    excludes = options.lists["--exclude"]
+
+    old_snapshot = git_ref_snapshot(config, from_ref, language, includes, excludes, grammar)
+    new_snapshot = git_ref_snapshot(config, to_ref, language, includes, excludes, grammar)
+
+    ledger = Porting::CLI::InventoryRead.run(config, nil)
+    document = JSON.parse(ledger["document_json"]?.try(&.as_s?) ||
+                          raise Porting::CLI::CommandError.new("invalid_inventory", "Inventory returned no document", 1))
+    report = Porting::App::VendorReport.report(old_snapshot, new_snapshot, document,
+      include_tests: options.flags.includes?("--include-tests"))
+    result = JSON.parse(JSON.build do |json|
+      json.object do
+        json.field "from", from_ref
+        json.field "to", to_ref
+        json.field "language", language
+        report.as_h.each do |key, value|
+          json.field key, value unless key == "units"
+        end
+        units = report["units"].as_a
+        if raw_limit = options.values["--limit"]?
+          limit = raw_limit.to_i?
+          raise Porting::CLI::CommandError.new("usage_error", "--limit must be a positive integer", 2) unless limit && limit > 0
+          units = units.first(limit)
+        end
+        json.field "units", units
+      end
+    end)
+
+    if out_dir = options.values["--out"]?
+      directory = File.expand_path(out_dir)
+      Dir.mkdir_p(directory)
+      File.write(File.join(directory, "source.#{snapshot_name(from_ref)}.entities.json"),
+        old_snapshot.to_pretty_json + "\n")
+      File.write(File.join(directory, "source.#{snapshot_name(to_ref)}.entities.json"),
+        new_snapshot.to_pretty_json + "\n")
+      File.write(File.join(directory, "vendor-diff.json"), result.to_pretty_json + "\n")
+      result.as_h["out"] = JSON::Any.new(directory)
+    end
+    emit_result(output, "vendor-diff", config, result)
+    0
+  end
+
+  private def self.git_ref_snapshot(config : Porting::CLI::Configuration, ref : String, language : String,
+                                    includes : Array(String), excludes : Array(String),
+                                    grammar : String) : JSON::Any
+    worktree = File.tempname("porting-vendor-ref")
+    run_git(config.source_root, ["worktree", "add", "--detach", worktree, ref], ref)
+    config_path = File.tempname("porting-vendor-config", ".json")
+    begin
+      # The configured source root may be a subdirectory of the git tree
+      # (for example a crate inside a vendored monorepo).
+      root = git_root(config.source_root)
+      relative = relative_source_root(config.source_root, root)
+      snapshot_root = relative == "." ? worktree : File.join(worktree, relative)
+      File.write(config_path, {
+        version:     1,
+        source_root: snapshot_root,
+        target_root: config.target_root,
+      }.to_json)
+      scoped = Porting::CLI::Configuration.load(config_path)
+      declaration_snapshot(scoped, "source", language, includes, excludes, grammar).document
+    ensure
+      File.delete(config_path) if File.exists?(config_path)
+      Process.run("git", ["-C", config.source_root, "worktree", "remove", "--force", worktree],
+        output: IO::Memory.new, error: IO::Memory.new)
+    end
+  end
+
+  private def self.git_root(directory : String) : String
+    output = IO::Memory.new
+    status = Process.run("git", ["-C", directory, "rev-parse", "--show-toplevel"],
+      output: output, error: IO::Memory.new)
+    top = output.to_s.strip
+    if !status.success? || top.empty?
+      raise Porting::CLI::CommandError.new("invalid_source", "Source root is not a git work tree: #{directory}", 2)
+    end
+    top
+  end
+
+  private def self.relative_source_root(source_root : String, root : String) : String
+    source = File.expand_path(source_root)
+    root = File.expand_path(root)
+    return "." if source == root
+    prefix = root.ends_with?(File::SEPARATOR) ? root : root + File::SEPARATOR
+    source.starts_with?(prefix) ? source[prefix.size..] : "."
+  end
+
+  private def self.run_git(root : String, args : Array(String), ref : String) : Nil
+    output = IO::Memory.new
+    error = IO::Memory.new
+    status = Process.run("git", ["-C", root] + args, output: output, error: error)
+    return if status.success?
+
+    message = error.to_s.strip
+    message = "Cannot resolve #{ref.inspect}" if message.empty?
+    raise Porting::CLI::CommandError.new("invalid_ref", message, 2)
+  end
+
+  private def self.snapshot_name(ref : String) : String
+    ref.gsub(/[^A-Za-z0-9._-]/, "_")
   end
 
   # Compares two source-declaration snapshots and reports the ledger work a
@@ -712,9 +844,10 @@ module Porting::App
            #{program_name} import --config PATH --baseline FILE --tsv FILE [--out FILE] [--source-map FILE]
            #{program_name} worklist --config PATH [--report FILE] [--limit N]
            #{program_name} vendor-report --config PATH --old FILE --new FILE [--limit N]
+           #{program_name} vendor-diff --config PATH --language LANG [--from REF] [--to REF] [options]
            #{program_name} reconcile --typed --config PATH --source-language LANG [options]
 
-    Commands: baseline, audit, export, import, worklist, vendor-report, discover, typed,
+    Commands: baseline, audit, export, import, worklist, vendor-report, vendor-diff, discover, typed,
               inventory, initialize, verify, check, update, complete, refresh, migrate,
               reconcile, plan
     TEXT
