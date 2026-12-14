@@ -1,4 +1,5 @@
 require "json"
+require "tree_sitter"
 
 require "./catalog"
 
@@ -40,6 +41,9 @@ module Porting::App::Manifest
             json.field "source_revision", revision
             json.field "source_manifest_sha256", Catalog.digest(ids)
             json.field "parser_mode", "tree-sitter"
+            json.field "parser_version", TreeSitter::LANGUAGE_VERSION.to_s
+            json.field "tool", "porting"
+            json.field "tool_version", Porting::CLI::VERSION.to_s
           end
         end
         json.field "scope", scope

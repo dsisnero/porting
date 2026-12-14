@@ -1,4 +1,5 @@
 require "json"
+require "digest/sha256"
 require "file_utils"
 require "./publication"
 
@@ -10,6 +11,7 @@ require "./manifest"
 require "./audit"
 require "./ledger_import"
 require "./vendor_report"
+require "./vendor_refresh"
 require "./worklist"
 
 # App-level CLI for the parity workflow. It delegates every engine command to
@@ -207,7 +209,8 @@ module Porting::App
       flags: %w(--include-tests),
       lists: %w(--include --exclude),
     )
-    config = load_config(options)
+    config_path = File.expand_path(required(options, "--config"))
+    config = Porting::CLI::Configuration.load(config_path)
     language = required(options, "--language")
     grammar = Catalog.grammar_directory(options.values["--grammar-dir"]?)
     Catalog.validate_grammars!(grammar, language)
@@ -343,11 +346,12 @@ module Porting::App
     {% end %}
     options = parse_options(
       args,
-      values: %w(--config --language --from --to --out --limit --grammar-dir),
-      flags: %w(--include-tests),
+      values: %w(--config --language --from --to --out --limit --grammar-dir --emit-refresh),
+      flags: %w(--include-tests --include-added),
       lists: %w(--include --exclude),
     )
-    config = load_config(options)
+    config_path = File.expand_path(required(options, "--config"))
+    config = Porting::CLI::Configuration.load(config_path)
     language = required(options, "--language")
     grammar = Catalog.grammar_directory(options.values["--grammar-dir"]?)
     Catalog.validate_grammars!(grammar, language)
@@ -369,6 +373,14 @@ module Porting::App
                           raise Porting::CLI::CommandError.new("invalid_inventory", "Inventory returned no document", 1))
     report = Porting::App::VendorReport.report(old_snapshot, new_snapshot, document,
       include_tests: options.flags.includes?("--include-tests"))
+    emitted = nil.as(JSON::Any?)
+    if emit = options.values["--emit-refresh"]?
+      emitted = emit_refresh(
+        File.expand_path(emit), config, config_path, to_ref, language, includes, excludes, grammar,
+        options.flags.includes?("--include-tests"), options.flags.includes?("--include-added"),
+        report, document, ledger["revision"]? || JSON.parse("{}"))
+    end
+
     result = JSON.parse(JSON.build do |json|
       json.object do
         json.field "from", from_ref
@@ -384,6 +396,7 @@ module Porting::App
           units = units.first(limit)
         end
         json.field "units", units
+        json.field "emit_refresh", emitted if emitted
       end
     end)
 
@@ -401,30 +414,169 @@ module Porting::App
     0
   end
 
-  private def self.git_ref_snapshot(config : Porting::CLI::Configuration, ref : String, language : String,
-                                    includes : Array(String), excludes : Array(String),
-                                    grammar : String) : JSON::Any
+  private def self.with_ref_tree(config : Porting::CLI::Configuration, ref : String,
+                                 & : String -> _)
     worktree = File.tempname("porting-vendor-ref")
     run_git(config.source_root, ["worktree", "add", "--detach", worktree, ref], ref)
-    config_path = File.tempname("porting-vendor-config", ".json")
     begin
-      # The configured source root may be a subdirectory of the git tree
-      # (for example a crate inside a vendored monorepo).
-      root = git_root(config.source_root)
-      relative = relative_source_root(config.source_root, root)
-      snapshot_root = relative == "." ? worktree : File.join(worktree, relative)
-      File.write(config_path, {
-        version:     1,
-        source_root: snapshot_root,
-        target_root: config.target_root,
-      }.to_json)
-      scoped = Porting::CLI::Configuration.load(config_path)
-      declaration_snapshot(scoped, "source", language, includes, excludes, grammar).document
+      yield worktree
     ensure
-      File.delete(config_path) if File.exists?(config_path)
       Process.run("git", ["-C", config.source_root, "worktree", "remove", "--force", worktree],
         output: IO::Memory.new, error: IO::Memory.new)
     end
+  end
+
+  private def self.snapshot_root(config : Porting::CLI::Configuration, worktree : String) : String
+    root = git_root(config.source_root)
+    relative = relative_source_root(config.source_root, root)
+    relative == "." ? worktree : File.join(worktree, relative)
+  end
+
+  private def self.git_ref_snapshot(config : Porting::CLI::Configuration, ref : String, language : String,
+                                    includes : Array(String), excludes : Array(String),
+                                    grammar : String) : JSON::Any
+    with_ref_tree(config, ref) do |worktree|
+      config_path = File.tempname("porting-vendor-config", ".json")
+      begin
+        File.write(config_path, {
+          version:     1,
+          source_root: snapshot_root(config, worktree),
+          target_root: config.target_root,
+        }.to_json)
+        scoped = Porting::CLI::Configuration.load(config_path)
+        declaration_snapshot(scoped, "source", language, includes, excludes, grammar).document
+      ensure
+        File.delete(config_path) if File.exists?(config_path)
+      end
+    end
+  end
+
+  # A full inventory baseline at one ref, in the shape `refresh` needs.
+  private def self.git_ref_baseline(config : Porting::CLI::Configuration, ref : String, language : String,
+                                    includes : Array(String), excludes : Array(String), grammar : String,
+                                    include_tests : Bool) : JSON::Any
+    with_ref_tree(config, ref) do |worktree|
+      config_path = File.tempname("porting-vendor-config", ".json")
+      begin
+        File.write(config_path, {
+          version:     1,
+          source_root: snapshot_root(config, worktree),
+          target_root: config.target_root,
+        }.to_json)
+        scoped = Porting::CLI::Configuration.load(config_path)
+        items = [] of Manifest::Item
+        with_scoped_config(scoped, "source", language, includes, excludes, grammar) do |native|
+          data = discover(native)
+          items = projection_items(native, data, language, include_tests, Catalog::DEFAULT_KINDS)
+        end
+        scope = JSON.parse({
+          "include_paths"    => includes.empty? ? ["."] : includes,
+          "exclude_patterns" => excludes,
+        }.to_json)
+        Manifest.baseline(items, scope, Catalog::DEFAULT_KINDS, ref)
+      ensure
+        File.delete(config_path) if File.exists?(config_path)
+      end
+    end
+  end
+
+  private def self.emit_refresh(directory : String, config : Porting::CLI::Configuration, config_path : String,
+                                to_ref : String, language : String, includes : Array(String),
+                                excludes : Array(String), grammar : String, include_tests : Bool,
+                                include_added : Bool, report : JSON::Any, document : JSON::Any,
+                                revision : JSON::Any) : JSON::Any
+    Dir.mkdir_p(directory)
+    old_document = JSON.parse(document.to_json)
+    # The manifest must carry every kind the ledger tracks (tests included),
+    # otherwise refresh retires them; `--include-tests` only filters additions.
+    new_baseline = git_ref_baseline(config, to_ref, language, includes, excludes, grammar, true)
+    units = report["units"].as_a
+    moves = {} of String => String
+    units.each do |unit|
+      next unless unit["change"]?.try(&.as_s?) == "moved"
+
+      old_id = unit["old_id"]?.try(&.as_s?) || next
+      moves[old_id] = unit["id"].as_s
+    end
+    new_document = Porting::App::VendorRefresh.project(old_document, new_baseline, moves, include_added)
+
+    old_path = File.join(directory, "old_manifest.json")
+    new_path = File.join(directory, "new_manifest.json")
+    File.write(old_path, old_document.to_pretty_json + "\n")
+    File.write(new_path, new_document.to_pretty_json + "\n")
+    old_sha = Digest::SHA256.hexdigest(File.read(old_path))
+    new_sha = Digest::SHA256.hexdigest(File.read(new_path))
+
+    base = File.dirname(config_path)
+    refresh = JSON.parse({
+      "workflow" => {
+        "refresh" => {
+          "old_manifest" => {"path" => relative(old_path, base), "sha256" => old_sha},
+          "new_manifest" => {"path" => relative(new_path, base), "sha256" => new_sha},
+        },
+      },
+    }.to_json)
+    File.write(File.join(directory, "refresh.json"), refresh.to_pretty_json + "\n")
+    scope_path = File.join(directory, "scope.json")
+    File.write(scope_path, JSON.parse(new_document["rows"].as_a.map(&.["id"].as_s).to_json).to_pretty_json + "\n")
+
+    old_manifest = Porting::BaselineRefresh::Manifest.decode(File.read(old_path), expected_sha256: old_sha).value!
+    new_manifest = Porting::BaselineRefresh::Manifest.decode(File.read(new_path), expected_sha256: new_sha).value!
+    proposal = Porting::BaselineRefresh::Request.new(old_manifest, new_manifest).proposal
+    File.write(File.join(directory, "proposal.json"),
+      {"proposal_sha256" => proposal.sha256, "proposal" => JSON.parse(proposal.to_json)}.to_json + "\n")
+
+    migrate_path = nil
+    unless moves.empty?
+      mappings = moves.to_a.sort_by(&.[0]).map { |old_id, new_id| {"old_id" => old_id, "new_id" => new_id} }
+      request = {
+        "version"           => 1,
+        "old_id"            => moves.first_key,
+        "new_id"            => moves.first_value,
+        "proposal_sha256"   => proposal.sha256,
+        "reviewer"          => "",
+        "basis"             => "",
+        "mappings"          => mappings,
+        "expected_revision" => revision,
+        "operation_id"      => "vendor-refresh-#{proposal.sha256[0, 12]}",
+        "dry_run"           => true,
+      }
+      migrate_path = File.join(directory, "migrate-request.json")
+      File.write(migrate_path, JSON.parse(request.to_json).to_pretty_json + "\n")
+    end
+
+    updates_path = File.join(directory, "status-updates.jsonl")
+    File.open(updates_path, "w") do |io|
+      index = 0
+      units.each do |unit|
+        next unless unit["change"]?.try(&.as_s?) == "changed"
+        next unless unit["recorded_status"]?.try(&.as_s?).in?("ported", "partial")
+
+        index += 1
+        io.puts({
+          "version"           => 1,
+          "id"                => unit["id"],
+          "expected_revision" => revision,
+          "operation_id"      => "vendor-drift-#{index}",
+          "patch"             => {
+            "status" => "partial",
+            "notes"  => "upstream declaration changed in #{to_ref}; re-port and re-verify",
+          },
+          "dry_run" => true,
+        }.to_json)
+      end
+    end
+
+    JSON.parse({
+      "dir"             => directory,
+      "refresh"         => File.join(directory, "refresh.json"),
+      "proposal"        => File.join(directory, "proposal.json"),
+      "migrate"         => migrate_path,
+      "status_updates"  => updates_path,
+      "old_sha256"      => old_sha,
+      "new_sha256"      => new_sha,
+      "proposal_sha256" => proposal.sha256,
+    }.to_json)
   end
 
   private def self.git_root(directory : String) : String
