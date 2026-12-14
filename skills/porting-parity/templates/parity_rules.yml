@@ -28,3 +28,19 @@ consolidate: []
 
 # Owner/namespace tie aliases: source: old_owner / target: new_owner.
 owner_aliases: []
+
+# Worked examples (commented until they apply to this port):
+#
+# match_owner: true                     # OO ports: match methods within owners
+# renames:
+#   - source: NewGraph                  # Rust constructor
+#     target: new_graph                 # Crystal factory
+# consolidate:
+#   - source: "impl_*"                  # a family of Rust impl_* helpers
+#     target: implement
+# owner_aliases:
+#   - source: LexerInternal             # Rust trait
+#     target: Lexer                     # Crystal module that absorbed it
+# source:
+#   strip_prefix: ["impl_"]             # drop a source-only naming prefix
+#   type_map: {Self: self}              # normalize impl Self spellings

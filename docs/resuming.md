@@ -83,65 +83,56 @@ shard.
   `src/tea/tty.cr:224`, `@renderer.try &.syncd_updates=(true)` in
   `src/tea.cr:662`; reproducer `x.try(&.itself = 2)`), with no location in the
   `syntax_error` diagnostic.
+- Import ergonomics landed (`e0ceeb0`): `--status-map`, `--ref-prefix`,
+  `--expand-dir-refs`, header detection after comment preambles, and the
+  `unmatched` split into `unmatched_outside_scope` / `unmatched_id_drift` with
+  `suggested_includes`. With those flags codespan imports 57/57 matched rows and
+  its audit goes from 20 reference errors to green (309 rows); bubbletea imports
+  610/618 with `skipped` mapped.
+- `reconcile --typed --include-tests` landed (`cba2e8c`): Rust test declarations
+  stay in the typed snapshot when requested (codespan mappings 309 → 320). The
+  skill now documents scope-from-ledger, status mapping, the `"completion": true`
+  effect on `plan`, and worked `renames`/`consolidate`/`owner_aliases` examples
+  in `templates/parity_rules.yml`.
 
 ### Next up
 
-1. Import ergonomics for legacy ledgers, in `src/porting/ledger_import.cr` with
-   specs, driven by the traces in `temp/*-probe/`:
-   - `--status-map legacy=canonical`, repeatable, reporting counts per mapping
-     (`intentional_divergence`, `skipped` are the known vocabularies);
-   - `--ref-prefix` to align root-relative `crystal_refs` with `target_root`;
-   - `--expand-dir-refs` to replace a directory reference with its files
-     (`codespan` has 51 directory refs that audit rejects today);
-   - find the header after any `#` preamble (`# baseline=...` currently fails
-     with `Ledger has no status column`) instead of only skipping `# kinds=`;
-   - split the `unmatched` report into `outside_scope` and `id_drift`, with the
-     include paths the ledger implies.
-2. Skill and template updates for adoption (`skills/porting-parity/`): derive
-   the baseline scope from the ledger (including `examples/` and `--include-tests`
-   when the ledger tracks them), document status mapping (including what
-   `skipped` should become), note `"completion": true` so `plan` is not all
-   `blocked`, mention deliberately invalid fixture files, and enrich
-   `templates/parity_rules.yml` with owner matching plus `renames`/`consolidate`
-   examples. Republish as `skills-v0.1.2`.
-3. `reconcile --typed` parity with `baseline`/`audit` (`src/porting/app.cr`): it
-   has no `--include-tests`, so a ledger that tracks test declarations cannot
-   reconcile those rows (bubbletea: 43 tests).
-4. Chiasmus fixes, then move the pin and record the old/new SHAs:
+1. Chiasmus fixes, then move the pin and record the old/new SHAs:
    shape `discovery_incomplete` details around the failed files instead of the
    whole payload (logos buries 2 files in 622 items), include the position of a
    recovered syntax error in the diagnostic (bubbletea's has none), normalize
    generic parameters in legacy IDs (`Generator<'a>.fn` left 111 logos rows
    unmatched), and create the store's parent directory on `initialize`.
-5. Grammar fork: parse block-shorthand assignment (`&.setter = value`,
+2. Grammar fork: parse block-shorthand assignment (`&.setter = value`,
    `&.setter=(value)`); it is the only thing blocking bubbletea's typed
    reconcile, with a two-line reproducer. Then keep the existing pin rules.
-6. Adopt `logos`, `codespan` and `bubbletea.cr` for real once 1-5 land: one
+3. Adopt `logos`, `codespan` and `bubbletea.cr` for real once 1-2 land: one
    branch each, scoped `porting.json` with `target_root` at the repo root, mapped
    statuses, expanded refs, audit green, merged baseline export committed, legacy
    TSVs kept as provenance.
-7. Run the `v0.1.0` bundle on clean Linux and Windows hosts (the CI runners only
+4. Run the `v0.1.0` bundle on clean Linux and Windows hosts (the CI runners only
    prove it structurally: bundled `lib/` with `$ORIGIN`, DLLs beside
    `porting.exe`). `ruby scripts/verify_skill_release.rb skills-v0.1.1` plus
    `ruby scripts/smoke_release.rb <asset> v0.1.0 <platform>` is the check.
-8. Re-publish the skill whenever `skills/porting-parity/` changes (`skills-v0.1.1`
-   is current, `skills-v0.1.2` ships item 2). `gh skill install` resolves the
-   newest release tag, so an old tag keeps serving old content:
-   `gh skill publish --dry-run`, then `gh skill publish --tag skills-vX.Y.Z`,
-   then `ruby scripts/verify_skill_release.rb skills-vX.Y.Z`.
-9. Fold the implementation loop from `crystal_forge`'s `porting-to-crystal` skill
+5. Re-publish the skill as `skills-v0.1.2`: the import flags, adoption guidance
+   and rules template are already committed. `gh skill publish --dry-run`, then
+   `gh skill publish --tag skills-v0.1.2`, then
+   `ruby scripts/verify_skill_release.rb skills-v0.1.2`. `gh skill install`
+   resolves the newest release tag, so every later `skills/porting-parity/`
+   change needs the same republish.
+6. Fold the implementation loop from `crystal_forge`'s `porting-to-crystal` skill
    into this skill (see **Port behavior**), add **Navigate with chiasmus**, then
    retire that skill and fix references in `chiasmus/AGENTS.md`, `crig`, `huh`
    and the Forge skills. Forge `v1.14.0` already routes parity work here.
-10. Finish the vendor-bump ergonomics: a runner for `stale-completion.json`
-    (re-verify changed rows; the engine forbids downgrading `ported` with
-    `update`), retire-only proposal handling, and optional config-scope update
-    after migration.
-11. Makefile: `make test` rebuilds a flagless `bin/porting`; add a target that
-    keeps a full build (or note the `make build-full` re-run) so sqlite commands
-    do not fail after tests.
-12. Grammar fork: keep the pin, record the patch in `temp/SHARD_PATCHES.md`, and
-    revisit an upstream PR only if asked.
+7. Finish the vendor-bump ergonomics: a runner for `stale-completion.json`
+   (re-verify changed rows; the engine forbids downgrading `ported` with
+   `update`), retire-only proposal handling, and optional config-scope update
+   after migration.
+8. Makefile: `make test` rebuilds a flagless `bin/porting`; add a target that
+   keeps a full build (or note the `make build-full` re-run) so sqlite commands
+   do not fail after tests.
+9. Grammar fork bookkeeping: keep the pin, record the patch in
+   `temp/SHARD_PATCHES.md`, and revisit an upstream PR only if asked.
 
 ## 2. Confirm the working tree
 

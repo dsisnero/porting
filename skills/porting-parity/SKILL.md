@@ -133,6 +133,13 @@ reviewed store migrations before adopting the new IDs.
 
    Scope the scan explicitly. For Go, use
    `--exclude '**/*_test.go'`; a single `*` does not match nested test files.
+   Add `--include-tests` when the ledger tracks test declarations.
+
+   Derive the include set from the ledger you are migrating: a baseline scoped
+   narrower than the ledger reports those rows as `unmatched_outside_scope`, and
+   `import` lists the `suggested_includes`. Deliberately invalid fixtures (for
+   example expected-output `.rs` files under `tests/data`) make strict discovery
+   fail; exclude those directories instead of weakening the parser.
 
    For curated adoption, put the tracked ids in the config instead of repeating
    flags. Vendored shards and example trees are then discovered but not
@@ -194,6 +201,8 @@ reviewed store migrations before adopting the new IDs.
 
    Add `"completion": true` after configuring `workflow.verification` and
    policies. Add `"reviewed_migration": true` only with `workflow.refresh`.
+   Until completion is enabled, `plan` reports every unit `blocked` with
+   `missing_assessment`; use `worklist` for structural gaps in the meantime.
 
 5. Audit and reconcile:
 
