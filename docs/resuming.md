@@ -41,10 +41,7 @@ shard.
   `scripts/release_assets.rb` writes the manifest, archive and checksum.
 - The skill is published at `skills-v0.1.1` (the Ruby conversion; `skills-v0.1.0`
   was the earlier Python one). `gh skill install dsisnero/porting
-  porting-parity` resolves that tag and installs all nine files, and
-  `ruby scripts/verify_skill_release.rb skills-v0.1.1` matches the GitHub
-  tarball, passes the archived fixtures, and reports the binary step as
-  skipped because no release ships `porting-*` yet.
+  porting-parity` resolves that tag and installs all nine files.
 - The first binary release (`v0.1.0`) exposed a portability defect: the
   archives linked runner-only libraries (`/opt/homebrew/opt/openssl@1.1`,
   CI-built `libtree-sitter`, MSYS2 DLLs). `scripts/release_bundle.rb` now
@@ -62,32 +59,69 @@ shard.
   `X-Hub-Signature-256`, prints and spools the payload, and `--resume`
   (optionally filtered by `--workflow`/`--ref`) wakes the session with
   `opencode --session <id> --prompt <summary>`.
+- `crystal_forge` `v1.14.0` retires its `cross-language-crystal-parity` skill;
+  `porting-to-crystal`, `initialize-crystal-porting-project` and
+  `crystal-forge-setup-project` route parity work here and document
+  `gh skill install dsisnero/porting porting-parity`. The skill is installed
+  for opencode and codex at that tag.
+- Adoption probes ran on `../logos` and `../codespan` (scratch state in
+  `temp/logos-probe/` and `temp/codespan-probe/`, never committed). Both reach a
+  usable worklist: logos 331 scoped rows, 158/269 legacy IDs matched; codespan
+  309 scoped rows, 57/155 matched. Both expose the same three import gaps:
+  legacy status vocabularies (`intentional_divergence`, `skipped`) are rejected,
+  legacy `crystal_refs` are repo-root relative and may be directories
+  (`codespan`: 51 refs), and `unmatched` mixes out-of-scope rows with ID drift.
+  Logos discovery also fails unscoped on two deliberately invalid fixture files
+  (`logos-cli/tests/data/*.rs`); codespan discovery succeeds unscoped.
 
 ### Next up
 
-1. Run the `v0.1.0` bundle on clean Linux and Windows hosts (the CI runners
-   only prove it structurally: bundled `lib/` with `$ORIGIN`, DLLs beside
+1. Import ergonomics for legacy ledgers, in `src/porting/ledger_import.cr` with
+   specs, driven by the logos and codespan probes:
+   - `--status-map legacy=canonical`, repeatable, reporting counts per mapping
+     (`intentional_divergence`, `skipped` are the known vocabularies);
+   - `--ref-prefix` to align root-relative `crystal_refs` with `target_root`;
+   - `--expand-dir-refs` to replace a directory reference with its files
+     (`codespan` has 51 directory refs that audit rejects today);
+   - split the `unmatched` report into `outside_scope` and `id_drift`, with the
+     include paths the ledger implies.
+2. Skill and template updates for adoption (`skills/porting-parity/`): derive
+   the baseline scope from the ledger, document status mapping (including what
+   `skipped` should become), note `"completion": true` so `plan` is not all
+   `blocked`, mention deliberately invalid fixture files, and enrich
+   `templates/parity_rules.yml` with owner matching plus `renames`/`consolidate`
+   examples. Republish as `skills-v0.1.2`.
+3. Chiasmus fixes, then move the pin and record the old/new SHAs:
+   shape `discovery_incomplete` details around the failed files instead of the
+   whole payload (logos buries 2 files in 622 items), normalize generic
+   parameters in legacy IDs (`Generator<'a>.fn` left 111 logos rows unmatched),
+   and create the store's parent directory on `initialize`.
+4. Adopt `logos` and `codespan` for real once 1-3 land: one branch each, scoped
+   `porting.json` with `target_root` at the repo root, mapped statuses, expanded
+   refs, audit green, merged baseline export committed, legacy TSVs kept as
+   provenance.
+5. Run the `v0.1.0` bundle on clean Linux and Windows hosts (the CI runners only
+   prove it structurally: bundled `lib/` with `$ORIGIN`, DLLs beside
    `porting.exe`). `ruby scripts/verify_skill_release.rb skills-v0.1.1` plus
    `ruby scripts/smoke_release.rb <asset> v0.1.0 <platform>` is the check.
-2. Re-publish the skill whenever `skills/porting-parity/` changes (the Ruby
-   conversion shipped as `skills-v0.1.1`; the next is `skills-v0.1.2`).
-   `gh skill install` resolves the newest release tag, so an old tag keeps
-   serving old skill content: `gh skill publish --dry-run`, then
-   `gh skill publish --tag skills-vX.Y.Z`, then
-   `ruby scripts/verify_skill_release.rb skills-vX.Y.Z`.
-3. Fold the implementation loop from the `crystal_forge` `porting-to-crystal`
-   skill into this skill (see **Port behavior**), add **Navigate with
-   chiasmus**, then remove that skill and fix references in `chiasmus/AGENTS.md`,
-   `crig`, `huh` and the Forge skills.
-4. Finish the vendor-bump ergonomics: a runner for `stale-completion.json`
+6. Re-publish the skill whenever `skills/porting-parity/` changes (`skills-v0.1.1`
+   is current, `skills-v0.1.2` ships item 2). `gh skill install` resolves the
+   newest release tag, so an old tag keeps serving old content:
+   `gh skill publish --dry-run`, then `gh skill publish --tag skills-vX.Y.Z`,
+   then `ruby scripts/verify_skill_release.rb skills-vX.Y.Z`.
+7. Fold the implementation loop from `crystal_forge`'s `porting-to-crystal` skill
+   into this skill (see **Port behavior**), add **Navigate with chiasmus**, then
+   retire that skill and fix references in `chiasmus/AGENTS.md`, `crig`, `huh`
+   and the Forge skills. Forge `v1.14.0` already routes parity work here.
+8. Finish the vendor-bump ergonomics: a runner for `stale-completion.json`
    (re-verify changed rows; the engine forbids downgrading `ported` with
    `update`), retire-only proposal handling, and optional config-scope update
    after migration.
-5. Makefile: `make test` rebuilds a flagless `bin/porting`; add a target that
+9. Makefile: `make test` rebuilds a flagless `bin/porting`; add a target that
    keeps a full build (or note the `make build-full` re-run) so sqlite commands
    do not fail after tests.
-6. Grammar fork: keep the pin, record the patch in `temp/SHARD_PATCHES.md`, and
-   revisit an upstream PR only if asked.
+10. Grammar fork: keep the pin, record the patch in `temp/SHARD_PATCHES.md`, and
+    revisit an upstream PR only if asked.
 
 ## 2. Confirm the working tree
 
