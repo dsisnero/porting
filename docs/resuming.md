@@ -112,13 +112,25 @@ shard.
   typed reconcile is blocked by a second grammar gap: `property select :
   SelectKeyMap` fails in `src/huh/keymap.cr:14` and `:302`.
 
+### Reset handoff
+
+The tree is clean and every change is pushed (`main` at `11e9c02` or later).
+One thing is intentionally unfinished so a fresh session starts here:
+
+- **Open PR:** [dsisnero/chiasmus.cr#4](https://github.com/dsisnero/chiasmus.cr/pull/4)
+  (`fix/porting-adoption-ergonomics`, commit `7b1635d`). `shard.yml` currently
+  pins that branch, so the repo is not on `main` until the PR merges.
+- **Probe evidence** lives in `temp/<repo>-probe/` (logos, codespan,
+  bubbletea, lipgloss, huh) and is wiped by `make clean`; the numbers and
+  commands are recorded above so the probes can be recreated from
+  `../logos`, `../codespan`, `../bubbletea.cr`, `../lipgloss` and `../huh.cr`.
+
 ### Next up
 
-1. Open and merge the `dsisnero/chiasmus.cr` PR for branch
-   `fix/porting-adoption-ergonomics` (commit `7b1635d`); it carries the four
-   engine fixes (failure details, error locations, legacy generic IDs, store
-   parents). After the merge, move `shard.yml` back to `branch: main`, run
-   `shards update chiasmus`, record the new main SHA and re-run the probes.
+1. Merge [PR #4](https://github.com/dsisnero/chiasmus.cr/pull/4). Then set
+   `shard.yml` back to `branch: main`, run `shards update chiasmus`, record the
+   new main SHA in this file, and re-run the probes plus `make lint`,
+   `make test` and the flagged spec run. Do not leave the branch pin behind.
 2. Grammar fork: it currently fails two constructs that block real adoptions —
    block-shorthand assignment (`&.setter = value`, `&.setter=(value)`; bubbletea
    `src/tea.cr:662`, `src/tea/tty.cr:224`) and a keyword used as a macro/property
@@ -180,12 +192,16 @@ Confirm the shard pin is consistent:
 ```bash
 grep -A2 '^  chiasmus:' shard.lock
 grep -A3 '^  chiasmus:' shard.yml
-git -C ../chiasmus.cr rev-parse HEAD 2>/dev/null || true
+git -C ../chiasmus.cr rev-parse origin/main 2>/dev/null || true
 ```
 
 `shard.lock` records the commit that `lib/chiasmus` was installed from; with
 `branch: main` it records the main commit. If `lib/chiasmus` looks stale, run
 `shards update chiasmus` before trusting the baseline.
+
+While [PR #4](https://github.com/dsisnero/chiasmus.cr/pull/4) is open the pin is
+`branch: fix/porting-adoption-ergonomics` and `shard.lock` records `7b1635d`;
+`main` still resolves to `e315b45`. Treat that as a temporary state.
 
 ## Verification hardening
 
