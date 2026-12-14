@@ -143,9 +143,10 @@ bin/porting vendor-report --config porting.json \
 ```
 
 It reports `changed` (same declaration, new signature; `ported` rows first),
-`retired` (declaration gone upstream) and `added` (new declaration outside the
-ledger). Apply additions and retirements with `refresh`/`migrate`, port changed
-declarations in `src/`, then re-verify their rows.
+`moved` (same kind and name under a new id), `retired` (declaration gone
+upstream) and `added` (new declaration outside the ledger). Apply additions and
+retirements with `refresh`/`migrate`, port changed declarations in `src/`, then
+re-verify their rows.
 
 `baseline`, `audit` and `reconcile --typed` need native discovery and a grammar
 bundle. Release archives include the pinned bundle under `grammars/` next to the

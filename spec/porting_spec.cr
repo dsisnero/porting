@@ -421,6 +421,8 @@ describe "porting vendor report" do
            decision: {recorded_status: "ported"}, references: [] of String},
           {id: "src/a.rs::function::gone", subject: {kind: "function", name: "gone"},
            decision: {recorded_status: "ported"}, references: [] of String},
+          {id: "src/old.rs::function::moved", subject: {kind: "function", name: "moved"},
+           decision: {recorded_status: "ported"}, references: [] of String},
         ],
       }.to_json)
       old_snapshot = File.join(project, "old.entities.json")
@@ -429,6 +431,7 @@ describe "porting vendor report" do
           {id: "src/a.rs::function::kept", kind: "function", name: "kept", signature: "(a: i32)"},
           {id: "src/a.rs::function::changed", kind: "function", name: "changed", signature: "(a: i32)"},
           {id: "src/a.rs::function::gone", kind: "function", name: "gone", signature: "()"},
+          {id: "src/old.rs::function::moved", kind: "function", name: "moved", signature: "()"},
         ],
       }.to_json)
       new_snapshot = File.join(project, "new.entities.json")
@@ -437,6 +440,7 @@ describe "porting vendor report" do
           {id: "src/a.rs::function::kept", kind: "function", name: "kept", signature: "(a: i32)"},
           {id: "src/a.rs::function::changed", kind: "function", name: "changed", signature: "(a: i64)"},
           {id: "src/a.rs::function::added", kind: "function", name: "added", signature: "(b: bool)"},
+          {id: "src/new.rs::function::moved", kind: "function", name: "moved", signature: "()"},
           {id: "src/a.rs::test::helper", kind: "test", name: "helper", signature: "()"},
         ],
       }.to_json)
@@ -458,18 +462,22 @@ describe "porting vendor report" do
       result["retired"].as_i.should eq(1)
       result["added"].as_i.should eq(1)
       result["unchanged"].as_i.should eq(1)
+      result["moved"].as_i.should eq(1)
 
       units = result["units"].as_a
       units.map { |unit| unit["id"].as_s }.should eq([
         "src/a.rs::function::changed",
+        "src/new.rs::function::moved",
         "src/a.rs::function::gone",
         "src/a.rs::function::added",
       ])
       units[0]["priority"].as_i.should eq(0)
       units[0]["old_signature"].as_s.should eq("(a: i32)")
       units[0]["new_signature"].as_s.should eq("(a: i64)")
-      units[1]["change"].as_s.should eq("retired")
-      units[2]["change"].as_s.should eq("added")
+      units[1]["change"].as_s.should eq("moved")
+      units[1]["old_id"].as_s.should eq("src/old.rs::function::moved")
+      units[2]["change"].as_s.should eq("retired")
+      units[3]["change"].as_s.should eq("added")
 
       status, stdout, _stderr = run_porting(
         ["vendor-report", "--config", config, "--old", old_snapshot, "--new", new_snapshot, "--include-tests"],

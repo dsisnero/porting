@@ -295,9 +295,10 @@ and explained in the row notes; a dropped symbol is retired with `migrate`.
    ```
 
    `changed` rows are declarations whose signature moved; a `ported` row there
-   needs the change ported and re-verified (priority 0). `retired` rows should
-   be retired; `added` rows are scope decisions. Re-verify changed rows rather
-   than trusting the old completion evidence.
+   needs the change ported and re-verified (priority 0). `moved` rows pair a
+   retirement with an addition of the same kind and name (a file or module
+   move). `retired` rows should be retired; `added` rows are scope decisions.
+   Re-verify changed rows rather than trusting the old completion evidence.
 
 5. Configure the two pinned manifests and run `refresh`.
 

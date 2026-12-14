@@ -19,7 +19,8 @@ module Porting::App::VendorReport
 
   record Unit, id : String, change : String, priority : Int32,
     recorded_status : String?, kind : String?,
-    old_signature : String?, new_signature : String?, reasons : Array(String)
+    old_signature : String?, new_signature : String?, reasons : Array(String),
+    old_id : String? = nil
 
   private record Entity, id : String, kind : String, name : String, signature : String
 
@@ -36,7 +37,9 @@ module Porting::App::VendorReport
     changed = 0
     retired = 0
     added = 0
+    moved = 0
 
+    missing = [] of {String, Entity}
     old_entities.each do |id, previous|
       current = new_entities[id]?
       unless state = recorded[id]?
@@ -44,9 +47,7 @@ module Porting::App::VendorReport
       end
 
       if current.nil?
-        retired += 1
-        units << Unit.new(id, "retired", priority_for("retired", state), state, previous.kind,
-          previous.signature, nil, ["upstream declaration removed"])
+        missing << {id, previous}
       elsif current == previous
         unchanged += 1
       else
@@ -60,8 +61,42 @@ module Porting::App::VendorReport
       end
     end
 
+    new_only = [] of {String, Entity}
     new_entities.each do |id, current|
       next if old_entities.has_key?(id)
+
+      new_only << {id, current}
+    end
+
+    # A declaration that moved (file rename or module move) appears as a
+    # retirement plus an addition with the same kind and name. Pair those
+    # first so only genuine removals and additions remain.
+    pairs = pair_moves(missing, new_only)
+    paired_old = Set(String).new
+    paired_new = Set(String).new
+    pairs.each do |old_id, old_entity, new_id, new_entity|
+      paired_old << old_id
+      paired_new << new_id
+      state = recorded[old_id]
+      moved += 1
+      reasons = [] of String
+      reasons << "signature changed" unless old_entity.signature == new_entity.signature
+      reasons << "declaration moved upstream"
+      units << Unit.new(new_id, "moved", priority_for("moved", state), state, new_entity.kind,
+        old_entity.signature, new_entity.signature, reasons, old_id)
+    end
+
+    missing.each do |id, previous|
+      next if paired_old.includes?(id)
+
+      state = recorded[id]
+      retired += 1
+      units << Unit.new(id, "retired", priority_for("retired", state), state, previous.kind,
+        previous.signature, nil, ["upstream declaration removed"])
+    end
+
+    new_only.each do |id, current|
+      next if paired_new.includes?(id)
       next if !include_tests && CODE_EXCLUDED_KINDS.includes?(current.kind)
 
       added += 1
@@ -75,6 +110,7 @@ module Porting::App::VendorReport
       "compared"  => old_entities.size,
       "unchanged" => unchanged,
       "changed"   => changed,
+      "moved"     => moved,
       "retired"   => retired,
       "added"     => added,
     }
@@ -92,6 +128,7 @@ module Porting::App::VendorReport
                 json.field "kind", unit.kind
                 json.field "old_signature", unit.old_signature
                 json.field "new_signature", unit.new_signature
+                json.field "old_id", unit.old_id
                 json.field "reasons", unit.reasons
               end
             end
@@ -101,7 +138,7 @@ module Porting::App::VendorReport
     end)
   end
 
-  private def self.priority_for(change : String, state : String) : Int32
+  private def self.priority_for(change : String, state : String?) : Int32
     case change
     when "changed"
       case state
@@ -109,9 +146,32 @@ module Porting::App::VendorReport
       when "partial" then 1
       else                2
       end
+    when "moved"
+      state == "ported" ? 1 : 2
     else # retired
       state == "ported" ? 2 : 4
     end
+  end
+
+  # Pair a retirement with an addition of the same kind and name when the
+  # pairing is unambiguous in both directions.
+  private def self.pair_moves(missing : Array({String, Entity}),
+                              added : Array({String, Entity})) : Array({String, Entity, String, Entity})
+    old_by_name = {} of {String, String} => Array({String, Entity})
+    missing.each { |id, entity| (old_by_name[{entity.kind, entity.name}] ||= [] of {String, Entity}) << {id, entity} }
+    new_by_name = {} of {String, String} => Array({String, Entity})
+    added.each { |id, entity| (new_by_name[{entity.kind, entity.name}] ||= [] of {String, Entity}) << {id, entity} }
+
+    pairs = [] of {String, Entity, String, Entity}
+    old_by_name.each do |key, previous|
+      targets = new_by_name[key]?
+      next unless targets && previous.size == 1 && targets.size == 1
+
+      old_id, old_entity = previous.first
+      new_id, new_entity = targets.first
+      pairs << {old_id, old_entity, new_id, new_entity}
+    end
+    pairs
   end
 
   private def self.entities(snapshot : JSON::Any, label : String) : Hash(String, Entity)
