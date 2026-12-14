@@ -59,9 +59,17 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF
           cmake --build /tmp/tree-sitter-lib/build --config Release
           cmake --install /tmp/tree-sitter-lib/build --prefix /c/tree-sitter
+          crystal_lib="$(crystal env CRYSTAL_LIBRARY_PATH || true)"
+          crystal_lib="${crystal_lib%%;*}"
+          if [ -z "$crystal_lib" ]; then
+            crystal_lib="$(dirname "$(command -v crystal)")/../lib/crystal"
+          fi
+          crystal_lib="$(cygpath -u "$crystal_lib")"
+          echo "Crystal library directory: $crystal_lib"
+          cp /c/tree-sitter/lib/tree-sitter.lib "$crystal_lib/"
+          cp /c/vcpkg/installed/x64-windows/lib/sqlite3.lib "$crystal_lib/"
           {
             printf '%s\n' 'LIB=C:\vcpkg\installed\x64-windows\lib;C:\tree-sitter\lib'
-            printf '%s\n' 'CRYSTAL_LIBRARY_PATH=C:\vcpkg\installed\x64-windows\lib;C:\tree-sitter\lib'
             echo 'INCLUDE=/c/tree-sitter/include'
           } >> "$GITHUB_ENV"
           printf '%s\n' 'C:\vcpkg\installed\x64-windows\bin' >> "$GITHUB_PATH"
