@@ -50,6 +50,10 @@ module ReleaseBundle
     SYSTEM_LIBRARIES.any? { |pattern| pattern.match?(File.basename(name)) }
   end
 
+  def system_dependency?(dependency)
+    dependency.start_with?("/usr/lib/", "/System/") || system_library?(dependency)
+  end
+
   def system_dll?(name)
     SYSTEM_WINDOWS_DLLS.any? { |pattern| pattern.match?(name) }
   end
@@ -68,7 +72,7 @@ module ReleaseBundle
     libs = dist.join("lib")
     bundled = {}
     queue = macho_dependencies(binary).reject do |dependency|
-      dependency.start_with?("@loader_path") || system_library?(dependency)
+      dependency.start_with?("@loader_path") || system_dependency?(dependency)
     end
     until queue.empty?
       dependency = queue.shift
@@ -78,7 +82,7 @@ module ReleaseBundle
       bundled[name] = dependency
       queue.concat(
         macho_dependencies(dependency).reject do |nested|
-          nested.start_with?("@loader_path") || system_library?(nested) || bundled.key?(File.basename(nested))
+          nested.start_with?("@loader_path") || system_dependency?(nested) || bundled.key?(File.basename(nested))
         end
       )
     end
@@ -104,11 +108,11 @@ module ReleaseBundle
     end
 
     unbundled = macho_dependencies(binary).reject do |dependency|
-      dependency.start_with?("@loader_path/lib/") || system_library?(dependency)
+      dependency.start_with?("@loader_path/lib/") || system_dependency?(dependency)
     end
     bundled.each_key do |name|
       macho_dependencies(libs.join(name)).each do |dependency|
-        next if system_library?(dependency)
+        next if system_dependency?(dependency)
         next if dependency.start_with?("@loader_path/") && bundled.key?(dependency.delete_prefix("@loader_path/"))
         unbundled << "#{name} -> #{dependency}"
       end
