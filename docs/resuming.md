@@ -48,19 +48,27 @@ shard.
 - The first binary release (`v0.1.0`) exposed a portability defect: the
   archives linked runner-only libraries (`/opt/homebrew/opt/openssl@1.1`,
   CI-built `libtree-sitter`, MSYS2 DLLs). `scripts/release_bundle.rb` now
-  bundles every non-system dependency and fails packaging when one is left
-  over; the release is rebuilt with bundled libraries before anyone relies on
-  it.
+  bundles every non-system dependency, rewrites how it is found and fails
+  packaging when one is left over. `v0.1.0` was republished from that workflow:
+  four platforms, checksums, and `smoke_release.rb` on the extracted archive.
+- `v0.1.0` installs and runs from GitHub: the archived resolver in
+  `skills-v0.1.1` picks it, verifies checksums and manifest, and the installed
+  binary reports `porting.cli-v1`. The macOS bundle links only
+  `@loader_path/lib/*` (plus `/usr/lib`), is ad-hoc signed, and passes
+  `smoke_release.rb`; Linux ships `lib/` with a `$ORIGIN` rpath; Windows ships
+  its DLLs next to `porting.exe`.
+- `scripts/gh_webhook.rb` watches CI without polling: `gh webhook forward`
+  relays deliveries to localhost, the receiver verifies
+  `X-Hub-Signature-256`, prints and spools the payload, and `--resume`
+  (optionally filtered by `--workflow`/`--ref`) wakes the session with
+  `opencode --session <id> --prompt <summary>`.
 
 ### Next up
 
-1. Prove the `v0.1.0` bundle is self-contained off the runners: run
-   `ruby scripts/verify_skill_release.rb skills-v0.1.1` with `PORTING_VERSION`
-   unset (the archived resolver installs the host bundle), run
-   `ruby scripts/smoke_release.rb <downloaded asset> v0.1.0 <platform>`, and
-   `gh skill install dsisnero/porting porting-parity` on macOS, Linux and
-   Windows without Homebrew/apt dependencies. The resolver skips the older
-   skill-only releases because they carry no binary assets.
+1. Run the `v0.1.0` bundle on clean Linux and Windows hosts (the CI runners
+   only prove it structurally: bundled `lib/` with `$ORIGIN`, DLLs beside
+   `porting.exe`). `ruby scripts/verify_skill_release.rb skills-v0.1.1` plus
+   `ruby scripts/smoke_release.rb <asset> v0.1.0 <platform>` is the check.
 2. Re-publish the skill whenever `skills/porting-parity/` changes (the Ruby
    conversion shipped as `skills-v0.1.1`; the next is `skills-v0.1.2`).
    `gh skill install` resolves the newest release tag, so an old tag keeps
