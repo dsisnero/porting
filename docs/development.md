@@ -188,7 +188,8 @@ the agent session whose CI work just finished:
 ```bash
 gh extension install cli/gh-webhook
 export WEBHOOK_SECRET="$(openssl rand -hex 32)"
-ruby scripts/gh_webhook.rb --port 8787 --spool temp/webhooks --resume &
+ruby scripts/gh_webhook.rb --port 8787 --spool temp/webhooks \
+  --workflow Release --ref v --resume &
 gh webhook forward --repo=dsisnero/porting \
   --events=workflow_run,release --secret="$WEBHOOK_SECRET" \
   --url=http://127.0.0.1:8787/github
@@ -197,10 +198,12 @@ gh webhook forward --repo=dsisnero/porting \
 `--resume` reads `OPENCODE_SESSION_ID` (or `--session`) and runs
 `opencode --session <id> --prompt <summary>` for terminal `workflow_run`,
 `check_suite` and `release` events, so a finished run resumes the conversation
-instead of a blocking `gh run watch`. Without `--resume` the server only
+instead of a blocking `gh run watch`. `--workflow` and `--ref` narrow which
+events may wake the session (everything is still printed and spooled), which
+keeps unrelated `CLI checks` runs quiet. Without `--resume` the server only
 reports events; `--spool` keeps the full payloads under `temp/webhooks`.
-`ruby scripts/test_gh_webhook.rb` covers signature checking and the payload
-summaries.
+`ruby scripts/test_gh_webhook.rb` covers signature checking, payload summaries,
+filters and the terminal-action set.
 
 Timer-based alternatives still work when no relay is wanted: `gh run watch`
 blocks the current turn, and the harness automations can poll `gh run view` on

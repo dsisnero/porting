@@ -90,6 +90,18 @@ test("only terminal events resume a session") do
   assert(prompt.include?("without polling"), prompt)
 end
 
+test("only selected workflows and refs wake a session") do
+  run = { "event" => "workflow_run", "workflow" => "Release", "ref" => "v0.1.0" }
+  checks = { "event" => "workflow_run", "workflow" => "CLI checks", "ref" => "main" }
+  assert(GhWebhook.selected?(run, [], ""))
+  assert(!GhWebhook.selected?(run, ["CLI checks"], ""))
+  assert(GhWebhook.selected?(run, ["Release"], ""))
+  assert(!GhWebhook.selected?(checks, ["Release"], ""))
+  assert(!GhWebhook.selected?(checks, [], "v"))
+  assert(GhWebhook.selected?(run, [], "v"))
+  assert(GhWebhook.selected?({ "event" => "release", "ref" => "v0.1.0" }, ["Release"], "v"))
+end
+
 puts
 puts "#{$failures.zero? ? 'OK' : "#{$failures} failure(s)"}"
 exit($failures.zero? ? 0 : 1)

@@ -99,6 +99,15 @@ module GhWebhook
     TERMINAL_ACTIONS.fetch(summary["event"], []).include?(summary["action"])
   end
 
+  # Only wake the session for the workflows and refs that matter; every other
+  # delivery is still reported and spooled.
+  def selected?(summary, workflows, ref_prefix)
+    return false if summary["event"] == "workflow_run" && !workflows.empty? &&
+      !workflows.include?(summary["workflow"].to_s)
+    return false if !ref_prefix.empty? && !summary["ref"].to_s.start_with?(ref_prefix)
+    true
+  end
+
   def prompt_for(summary)
     details = summary.map { |key, value| "#{key}=#{value}" }.join(" ")
     "GitHub webhook: #{details}. Continue from this event without polling."
@@ -141,7 +150,7 @@ module GhWebhook
     Process.detach(pid)
   end
 
-  def serve(host:, port:, path:, secret:, spool:, session:, resume_command:, out:)
+  def serve(host:, port:, path:, secret:, spool:, session:, resume_command:, out:, workflows: [], ref_prefix: "")
     out.sync = true if out.respond_to?(:sync=)
     server = TCPServer.new(host, port)
     out.puts "webhook: listening on http://#{host}:#{port}#{path}"
@@ -173,7 +182,9 @@ module GhWebhook
             File.write(File.join(spool, "#{delivery.empty? ? Time.now.to_i : delivery}.json"),
                        JSON.pretty_generate(summary.merge("payload" => payload)))
           end
-          resume(session, prompt_for(summary), resume_command, out) if session && terminal?(summary)
+          if session && terminal?(summary) && selected?(summary, workflows, ref_prefix)
+            resume(session, prompt_for(summary), resume_command, out)
+          end
           respond(client, 200, JSON.generate("status" => "ok"))
         rescue ArgumentError => error
           respond(client, 413, JSON.generate("error" => error.message)) rescue nil
@@ -196,7 +207,9 @@ if $PROGRAM_NAME == __FILE__
     secret: ENV["WEBHOOK_SECRET"].to_s,
     session: nil,
     spool: nil,
-    resume_command: "opencode"
+    resume_command: "opencode",
+    workflows: [],
+    ref_prefix: ""
   }
   OptionParser.new do |parser|
     parser.banner = "usage: gh_webhook.rb [--port PORT] [--secret SECRET] [--spool DIR] [--resume [--session ID]]"
@@ -206,6 +219,12 @@ if $PROGRAM_NAME == __FILE__
     parser.on("--secret SECRET") { |value| options[:secret] = value }
     parser.on("--spool DIR") { |value| options[:spool] = value }
     parser.on("--session ID") { |value| options[:session] = value }
+    parser.on("--workflow NAME", "only resume for this workflow (repeatable)") do |value|
+      options[:workflows] << value
+    end
+    parser.on("--ref PREFIX", "only resume when the ref starts with PREFIX") do |value|
+      options[:ref_prefix] = value
+    end
     parser.on("--resume", "wake the session on terminal events") do
       options[:session] ||= ENV["OPENCODE_SESSION_ID"].to_s
     end
