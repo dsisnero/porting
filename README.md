@@ -94,7 +94,10 @@ A legacy ledger rarely matches the current vocabulary exactly. `import` accepts
 `--status-map LEGACY=CANONICAL` (repeatable) for statuses the store does not
 know (`skipped`, `intentional_divergence`), `--ref-prefix PREFIX` to align
 root-relative references with `target_root`, and `--expand-dir-refs` to replace
-a directory reference with the files it contains. Its result separates
+a directory reference with the files it contains. A reference written as a
+declaration ID (`src/style.cr::method::Style.x`) is split into a `path`
+implementation reference plus a `symbol` target-symbol reference, so audit
+validates the file and the exact declaration is preserved. Its result separates
 `unmatched_outside_scope` rows from `unmatched_id_drift` and lists the
 `suggested_includes` the ledger implies.
 

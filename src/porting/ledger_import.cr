@@ -133,6 +133,7 @@ module Porting::App::LedgerImport
                                   ref_prefix : String?, expand_dir_refs : Bool,
                                   target_root : String?) : Array(Hash(String, String))
     references = parse_references(fields, columns)
+      .flat_map { |reference| split_id_reference(reference) }
       .map { |reference| rewrite_locator(reference, ref_prefix) }
       .flat_map { |reference| expand_reference(reference, expand_dir_refs, target_root) }
     references.uniq!
@@ -142,6 +143,22 @@ module Porting::App::LedgerImport
       references << {"role" => "implementation", "locator" => target, "scheme" => "path"}
     end
     references
+  end
+
+  # Legacy ledgers may record a declaration ID (`src/style.cr::method::Style.x`)
+  # instead of a file. Keep the file as the implementation evidence and carry
+  # the exact declaration as a target symbol, which audit accepts without a
+  # path check.
+  private def self.split_id_reference(reference : Hash(String, String)) : Array(Hash(String, String))
+    locator = reference["locator"]
+    parts = locator.split("::", 3)
+    return [reference] unless parts.size == 3
+    path = parts[0]
+    return [reference] if path.empty? || parts[1].empty? || parts[2].empty? || !path.includes?('.')
+    [
+      {"role" => reference["role"], "locator" => path, "scheme" => "path"},
+      {"role" => "target_symbol", "locator" => locator, "scheme" => "symbol"},
+    ]
   end
 
   private def self.parse_tsv(path : String) : Tuple(Columns, Array(Array(String)))
@@ -337,6 +354,7 @@ module Porting::App::LedgerImport
 
   private def self.rewrite_locator(reference : Hash(String, String), prefix : String?) : Hash(String, String)
     return reference if prefix.nil? || prefix.empty?
+    return reference unless reference["scheme"]? == "path"
     locator = reference["locator"]
     rewritten = locator.starts_with?(prefix) ? locator[prefix.size..] : locator
     rewritten = rewritten.lchop("./")

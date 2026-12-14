@@ -571,6 +571,50 @@ describe "porting import reference rewriting" do
     end
   end
 
+  it "splits declaration-ID references into a file and a target symbol" do
+    directory = File.tempname("porting-import-id-refs-spec")
+    begin
+      project = File.join(directory, "project")
+      Dir.mkdir_p(project)
+      baseline = File.join(project, "baseline.json")
+      File.write(baseline, {
+        schema_version: 1,
+        kinds:          ["function"],
+        rows:           [
+          {id:         "vendor/demo/align.go::function::Align",
+           subject:    {kind: "function", name: "Align"},
+           decision:   {recorded_status: "missing"},
+           references: [] of String},
+        ],
+      }.to_json)
+      legacy = File.join(project, "legacy.tsv")
+      File.write(legacy, <<-TSV)
+        source_id\tstatus\tcrystal_refs
+        vendor/demo/align.go::function::Align\tported\tsrc/style.cr::method::Style.align_text_horizontal
+        TSV
+      config = File.join(project, "porting.json")
+      File.write(config, {version: 1, source_root: ".", target_root: "src"}.to_json)
+      merged = File.join(project, "merged.json")
+
+      status, stdout, stderr = run_porting(
+        ["import", "--config", config, "--baseline", baseline, "--tsv", legacy, "--out", merged,
+         "--ref-prefix", "src/"],
+      )
+      status.should eq(0)
+      stderr.should be_empty
+      references = JSON.parse(File.read(merged))["rows"].as_a.first["references"].as_a
+      references.size.should eq(2)
+      references[0]["role"].as_s.should eq("implementation")
+      references[0]["locator"].as_s.should eq("style.cr")
+      references[0]["scheme"].as_s.should eq("path")
+      references[1]["role"].as_s.should eq("target_symbol")
+      references[1]["locator"].as_s.should eq("src/style.cr::method::Style.align_text_horizontal")
+      references[1]["scheme"].as_s.should eq("symbol")
+    ensure
+      FileUtils.rm_rf(directory)
+    end
+  end
+
   it "reports out-of-scope rows separately from ID drift" do
     directory = File.tempname("porting-import-scope-spec")
     begin

@@ -71,8 +71,11 @@ resolve from `target_root`, and `--expand-dir-refs` to turn a directory
 reference into its files. The result separates `unmatched_outside_scope` (the
 ledger covers files the baseline scan did not, with `suggested_includes`) from
 `unmatched_id_drift` (same scope, different ID), and counts each `status_map`
-entry. Header detection accepts provenance comments such as `# baseline=...`
-before the column row.
+entry. A reference written as a declaration ID
+(`src/style.cr::method::Style.x`) becomes a `path` implementation reference plus
+a `symbol` target-symbol reference, so audit checks the file while the exact
+declaration survives. Header detection accepts provenance comments such as
+`# baseline=...` before the column row.
 
 The importer does not validate references. Old ledgers often carry `-` or stale
 directories there, so `audit` will fail `ported` rows until refs are backfilled.

@@ -101,6 +101,16 @@ shard.
   items; bubbletea typed diagnostics name lines 662 and 224; logos import
   matching rose from 158 to 187 of 269 IDs through generic-parameter
   normalization; `initialize` creates a nested store path.
+- `../lipgloss` and `../huh.cr` were probed with the new pin. lipgloss imports
+  727 of 731 rows (4 consts in `examples/layout` are stale) with `skipped` and
+  `intentional_divergence` mapped, its audit is green (895 rows, 0 errors) once
+  declaration-ID references are split into path + target symbol, and typed
+  reconcile maps 421 of 895. huh.cr imports 119 of 131 (12 rows point at the
+  removed `vendor/huh/accessibility` package), but its audit reports 119
+  `references required` because that ledger's `-` column holds a stale
+  `src/spec/examples` path rather than evidence, so it needs ref backfill. Its
+  typed reconcile is blocked by a second grammar gap: `property select :
+  SelectKeyMap` fails in `src/huh/keymap.cr:14` and `:302`.
 
 ### Next up
 
@@ -109,9 +119,12 @@ shard.
    engine fixes (failure details, error locations, legacy generic IDs, store
    parents). After the merge, move `shard.yml` back to `branch: main`, run
    `shards update chiasmus`, record the new main SHA and re-run the probes.
-2. Grammar fork: parse block-shorthand assignment (`&.setter = value`,
-   `&.setter=(value)`); it is the only thing blocking bubbletea's typed
-   reconcile, with a two-line reproducer. Then keep the existing pin rules.
+2. Grammar fork: it currently fails two constructs that block real adoptions —
+   block-shorthand assignment (`&.setter = value`, `&.setter=(value)`; bubbletea
+   `src/tea.cr:662`, `src/tea/tty.cr:224`) and a keyword used as a macro/property
+   name (`property select : SelectKeyMap`; huh `src/huh/keymap.cr:14`, `:302`).
+   Two-line reproducers: `x.try(&.itself = 2)` and
+   `property select : Foo` inside a class. Then keep the existing pin rules.
 3. Adopt `logos`, `codespan` and `bubbletea.cr` for real once 1-2 land: one
    branch each, scoped `porting.json` with `target_root` at the repo root, mapped
    statuses, expanded refs, audit green, merged baseline export committed, legacy

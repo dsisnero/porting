@@ -184,7 +184,11 @@ reviewed store migrations before adopting the new IDs.
    not know (`skipped`, `intentional_divergence`), `--ref-prefix PREFIX` strips
    a root prefix from references so they resolve from `target_root`, and
    `--expand-dir-refs` replaces a directory reference with the files it
-   contains. The result reports `status_map` counts,
+   contains. A reference written as a declaration ID
+   (`src/style.cr::method::Style.x`) is split into a `path` implementation
+   reference plus a `symbol` target-symbol reference, so audit validates the
+   file while the exact declaration survives. The result reports `status_map`
+   counts,
    `unmatched_outside_scope` versus `unmatched_id_drift`, and the
    `suggested_includes` the out-of-scope rows imply.
 
