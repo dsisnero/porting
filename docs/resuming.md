@@ -29,9 +29,10 @@ shard.
   106 upstream signature changes queued for the next port batch. Its plan
   record is `crig/plans/parity/next/v0472-repin.md`.
 - The crystal grammar is pinned to the `dsisnero/tree-sitter-crystal` fork
-  (`fix/contextual-end`, commit `0f12df9`), which adds block-shorthand setter
-  parsing and keyword declaration names (`begin`, `else`, `end`, `select`); no
-  upstream PR by decision.
+  (`fix/contextual-end`, commit `807c334`), which adds block-shorthand setter
+  parsing, chained block-shorthand indexing (`&.split(...)[0]?`) and keyword
+  declaration names (`begin`, `else`, `end`, `select`); no upstream PR by
+  decision.
 - The skill publishes through `gh skill` with `skills-v*` tags. The resolver no
   longer trusts the newest release: it walks the release list and takes the
   first published release that ships the host archive and checksum, so a
@@ -122,44 +123,63 @@ shard.
   `plans/inventory/<language>_baseline.merged.json` (331/309/1381 rows),
   `/plans/project/` in `.gitignore`, and passes `porting audit`; the legacy TSVs
   remain in place as provenance. No PRs are open for these branches yet.
+- `../alef` and `../pdfbox` were tried with the CLI:
+  - alef baseline discovers 18,537 Rust rows under `src` with test paths
+    excluded, but `plans/inventory/crystal_backend_port_inventory.tsv` is a
+    phase/feature ledger (IDs such as `p5.1/release-archive-isolation`), so
+    `import` rejects row 1 as a malformed declaration ID; the repo has no `.cr`
+    target files. It needs a real declaration ledger and Crystal target source
+    before adoption.
+  - pdfbox Java baseline discovers 14,493 rows from 1,064 main files (with one
+    baseline warning for test-provider reports); import matches 8,889 of the
+    12,429 legacy rows and leaves 3,540 `unmatched_id_drift` (legacy bare
+    constant and nested-class IDs). Audit reports 2,857 reference errors
+    (2,831 matched rows still carry the directory `crystal_refs=src`, plus 26
+    missing refs). Typed reconcile succeeds with 14,493 mappings and 5,470
+    target matches after the grammar fork added postfix indexing for
+    `&.split(...)[0]?`; adoption is blocked on the legacy ID/ref cleanup.
 
 ### Reset handoff
 
 The tree is clean and every change is pushed. Chiasmus PRs #2, #3 and #4 are
 merged and the shard pin is `branch: main` (`shard.lock` `52eb932`). The
-Crystal grammar pin is the fork commit `0f12df9`.
+Crystal grammar pin is the fork commit `807c334`.
 
 - **Adoption branches** are pushed as `chore/porting-adoption` in `logos`,
   `codespan` and `bubbletea.cr`; none has an open PR yet.
 - **Probe evidence** lives in `temp/<repo>-probe/` (logos, codespan,
-  bubbletea, lipgloss, huh) and is wiped by `make clean`; the numbers and
-  commands are recorded above so the probes can be recreated from
-  `../logos`, `../codespan`, `../bubbletea.cr`, `../lipgloss` and `../huh.cr`.
+  bubbletea, lipgloss, huh, alef, pdfbox) and is wiped by `make clean`; the
+  numbers and commands are recorded above so the probes can be recreated from
+  `../logos`, `../codespan`, `../bubbletea.cr`, `../lipgloss`, `../huh.cr`,
+  `../alef` and `../pdfbox`.
 
 ### Next up
 
 1. Review and merge the `chore/porting-adoption` branches in `logos`,
    `codespan` and `bubbletea.cr`, then commit their generated reconciliation
    snapshots if desired (`plans/generated/parity/`).
-2. Run the `v0.1.0` bundle on clean Linux and Windows hosts (the CI runners only
+2. Clean up pdfbox's legacy ledger if adopting it: 3,540 unmatched legacy IDs
+   and 2,857 reference errors (directory `src` and missing refs); alef needs a
+   declaration-symbol ledger and Crystal target source first.
+3. Run the `v0.1.0` bundle on clean Linux and Windows hosts (the CI runners only
    prove it structurally: bundled `lib/` with `$ORIGIN`, DLLs beside
    `porting.exe`). `ruby scripts/verify_skill_release.rb skills-v0.1.1` plus
    `ruby scripts/smoke_release.rb <asset> v0.1.0 <platform>` is the check.
-3. Re-publish the skill as `skills-v0.1.2`: the import flags, adoption guidance
+4. Re-publish the skill as `skills-v0.1.2`: the import flags, adoption guidance
    and rules template are already committed. `gh skill publish --dry-run`, then
    `gh skill publish --tag skills-v0.1.2`, then
    `ruby scripts/verify_skill_release.rb skills-v0.1.2`. `gh skill install`
    resolves the newest release tag, so every later `skills/porting-parity/`
    change needs the same republish.
-4. Fold the implementation loop from `crystal_forge`'s `porting-to-crystal` skill
+5. Fold the implementation loop from `crystal_forge`'s `porting-to-crystal` skill
    into this skill (see **Port behavior**), add **Navigate with chiasmus**, then
    retire that skill and fix references in `chiasmus/AGENTS.md`, `crig`, `huh`
    and the Forge skills. Forge `v1.14.0` already routes parity work here.
-5. Finish the vendor-bump ergonomics: a runner for `stale-completion.json`
+6. Finish the vendor-bump ergonomics: a runner for `stale-completion.json`
    (re-verify changed rows; the engine forbids downgrading `ported` with
    `update`), retire-only proposal handling, and optional config-scope update
    after migration.
-6. Makefile: `make test` rebuilds a flagless `bin/porting`; add a target that
+7. Makefile: `make test` rebuilds a flagless `bin/porting`; add a target that
    keeps a full build (or note the `make build-full` re-run) so sqlite commands
    do not fail after tests.
 
