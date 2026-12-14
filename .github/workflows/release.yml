@@ -14,7 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-14, platform: darwin-aarch64, ext: "" }
+          - { os: macos-15, platform: darwin-aarch64, ext: "" }
           - { os: macos-15-intel, platform: darwin-x86_64, ext: "" }
           - { os: ubuntu-latest, platform: linux-x86_64, ext: "" }
           - { os: windows-latest, platform: windows-x86_64, ext: ".exe" }
