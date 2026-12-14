@@ -37,7 +37,7 @@ jobs:
         shell: bash
         run: |
           sudo apt-get update
-          sudo apt-get install -y pkg-config libsqlite3-dev libssl-dev
+          sudo apt-get install -y pkg-config libsqlite3-dev libssl-dev patchelf
           git clone --depth 1 --branch v0.26.8 \
             https://github.com/tree-sitter/tree-sitter.git "$RUNNER_TEMP/tree-sitter-runtime"
           make -C "$RUNNER_TEMP/tree-sitter-runtime"

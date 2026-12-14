@@ -13,6 +13,8 @@ require "pathname"
 require "rubygems/package"
 require "zlib"
 
+require_relative "release_bundle"
+
 module ReleaseAssets
   MANIFEST = "porting-manifest.json"
   JUNK = /\A\._|\.DS_Store\z/.freeze
@@ -68,6 +70,7 @@ module ReleaseAssets
     dist = Pathname.new(dist)
     out = Pathname.new(out)
     raise "Missing dist directory: #{dist}" unless dist.directory?
+    ReleaseBundle.run(dist, platform)
     files = entries(dist)
     raise "Missing executable in #{dist}" unless files.keys.any? { |name| File.basename(name) == "porting" || File.basename(name) == "porting.exe" }
     File.write(dist.join(MANIFEST).to_s, JSON.pretty_generate(manifest(version, platform, files)) + "\n")

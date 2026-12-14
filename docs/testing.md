@@ -85,6 +85,13 @@ the final publication job. Cross-platform runtime validation happens on the
 matching CI runners. Every helper script is Ruby or Crystal; there is no
 Python in the repository.
 
+`scripts/release_bundle.rb` runs before packaging: it copies every non-system
+runtime library into the archive (macOS `lib/*.dylib` with `@loader_path`
+install names, Linux `lib/*.so*` with an `$ORIGIN` rpath, Windows DLLs beside
+`porting.exe`) and fails the build when a dependency is neither bundled nor a
+system library. That gate is what stops a runner-only Homebrew or MSYS2 path
+from reaching an archive.
+
 `scripts/verify_skill_release.rb` covers the published skill archive. It
 defaults to the latest release tag and needs `gh` authentication plus network
 access, so it is a publishing gate rather than a CI job: it downloads the

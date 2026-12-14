@@ -45,16 +45,22 @@ shard.
   `ruby scripts/verify_skill_release.rb skills-v0.1.1` matches the GitHub
   tarball, passes the archived fixtures, and reports the binary step as
   skipped because no release ships `porting-*` yet.
+- The first binary release (`v0.1.0`) exposed a portability defect: the
+  archives linked runner-only libraries (`/opt/homebrew/opt/openssl@1.1`,
+  CI-built `libtree-sitter`, MSYS2 DLLs). `scripts/release_bundle.rb` now
+  bundles every non-system dependency and fails packaging when one is left
+  over; the release is rebuilt with bundled libraries before anyone relies on
+  it.
 
 ### Next up
 
-1. Cut the first binary release: `git tag v0.1.0`, push, and let the
-   four-platform matrix publish `porting-*.tar.gz` with checksums. Then run
-   `ruby scripts/verify_skill_release.rb <skill tag>` with
-   `PORTING_VERSION` unset so the resolver picks the newest bundle-carrying
-   release (the skill release is newer and has no binary assets), and run
+1. Prove the `v0.1.0` bundle is self-contained off the runners: run
+   `ruby scripts/verify_skill_release.rb skills-v0.1.1` with `PORTING_VERSION`
+   unset (the archived resolver installs the host bundle), run
+   `ruby scripts/smoke_release.rb <downloaded asset> v0.1.0 <platform>`, and
    `gh skill install dsisnero/porting porting-parity` on macOS, Linux and
-   Windows to prove the installed copy works.
+   Windows without Homebrew/apt dependencies. The resolver skips the older
+   skill-only releases because they carry no binary assets.
 2. Re-publish the skill whenever `skills/porting-parity/` changes (the Ruby
    conversion shipped as `skills-v0.1.1`; the next is `skills-v0.1.2`).
    `gh skill install` resolves the newest release tag, so an old tag keeps

@@ -121,6 +121,22 @@ SHA-256 and capability list, packs `porting-<platform>.tar.gz` and writes the
 matching `.sha256`; every platform ships the same tar.gz format so one Ruby
 extractor serves them all.
 
+`scripts/release_bundle.rb` makes each archive self-contained before it is
+packed. Crystal links OpenSSL, libyaml, libpcre2, libgc, SQLite and the
+tree-sitter runtime dynamically, and on a runner those resolve to Homebrew,
+CI-only or MSYS2 paths that a user does not have, so the bundler copies every
+non-system dependency into the archive and rewrites how it is found:
+
+- macOS: `lib/*.dylib` with `@loader_path` install names, ad-hoc signed with
+  `codesign`;
+- Linux: `lib/*.so*` with an `$ORIGIN` rpath, written with `patchelf`;
+- Windows: the imported DLLs next to `porting.exe`.
+
+Packaging fails when a dependency is neither bundled nor a known system
+library, so a release cannot silently ship a Homebrew path again. Local
+packaging on Linux needs `patchelf`; macOS needs `install_name_tool` and
+`codesign`, which ship with the platform.
+
 The `porting-parity` skill resolves a release with
 `skills/porting-parity/scripts/resolve.sh` (or `resolve.ps1` on Windows). The
 resolver is Ruby (`resolve.rb`) and needs Ruby 2.6 or later. It downloads the
