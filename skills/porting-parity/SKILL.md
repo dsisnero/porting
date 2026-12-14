@@ -278,11 +278,30 @@ and explained in the row notes; a dropped symbol is retired with `migrate`.
 
 ## Vendor baseline changes
 
-1. Keep the current export as `plans/inventory/<language>_baseline.prev.json`.
+1. Keep the current export as `plans/inventory/<language>_baseline.prev.json`
+   and the current typed snapshot (for example
+   `plans/generated/parity/<language>/reconciliation.json/source.entities.json`).
+
 2. Move the vendor pin.
+
 3. Run `baseline` again. It is a new manifest, not a ledger update.
-4. Configure the two pinned manifests and run `refresh`.
-5. Review the proposal and apply `migrate` for each identity change.
+
+4. Run `reconcile --typed` to regenerate the source snapshot, then compare the
+   two snapshots with the ledger:
+
+   ```bash
+   "$PORTING_BIN" vendor-report --config porting.json \
+     --old <old source snapshot> --new <new source snapshot> --limit 20
+   ```
+
+   `changed` rows are declarations whose signature moved; a `ported` row there
+   needs the change ported and re-verified (priority 0). `retired` rows should
+   be retired; `added` rows are scope decisions. Re-verify changed rows rather
+   than trusting the old completion evidence.
+
+5. Configure the two pinned manifests and run `refresh`.
+
+6. Review the proposal and apply `migrate` for each identity change.
 
 `refresh` and `migrate` require a store initialized with reviewed migration.
 See [references/workflows.md](references/workflows.md).

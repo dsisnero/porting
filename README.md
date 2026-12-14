@@ -132,6 +132,21 @@ with a JSON input error.
 and namespace rows. Pass `--include-tests` to include inventory kinds and
 `--include-untracked` to see discovered symbols that have no ledger row.
 
+After moving a vendor pin, compare the saved and new typed snapshots to see the
+ledger work the bump creates:
+
+```sh
+bin/porting vendor-report --config porting.json \
+  --old plans/generated/parity/go/source.v1.2.0.entities.json \
+  --new plans/generated/parity/go/reconciliation.json/source.entities.json \
+  --limit 20
+```
+
+It reports `changed` (same declaration, new signature; `ported` rows first),
+`retired` (declaration gone upstream) and `added` (new declaration outside the
+ledger). Apply additions and retirements with `refresh`/`migrate`, port changed
+declarations in `src/`, then re-verify their rows.
+
 `baseline`, `audit` and `reconcile --typed` need native discovery and a grammar
 bundle. Release archives include the pinned bundle under `grammars/` next to the
 binary; set `PORTING_GRAMMAR_DIR` only for a custom bundle. The `porting-parity`

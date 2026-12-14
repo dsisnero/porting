@@ -9,6 +9,7 @@ require "./catalog"
 require "./manifest"
 require "./audit"
 require "./ledger_import"
+require "./vendor_report"
 require "./worklist"
 
 # App-level CLI for the parity workflow. It delegates every engine command to
@@ -65,6 +66,8 @@ module Porting::App
       import_ledger(args.skip(1), output)
     when "worklist"
       worklist(args.skip(1), output)
+    when "vendor-report"
+      vendor_report(args.skip(1), output)
     when "reconcile"
       if args.includes?("--typed")
         typed_reconcile(args.skip(1), output)
@@ -118,6 +121,7 @@ module Porting::App
     commands << "export"
     commands << "import"
     commands << "worklist"
+    commands << "vendor-report"
     commands.uniq!
     commands.sort!
     result["commands"] = JSON.parse(commands.to_json)
@@ -322,6 +326,37 @@ module Porting::App
         }
       end,
     }.to_json))
+    0
+  end
+
+  # Compares two source-declaration snapshots and reports the ledger work a
+  # vendor bump creates: changed signatures, retirements and additions.
+  private def self.vendor_report(args : Array(String), output : IO) : Int32
+    options = parse_options(
+      args,
+      values: %w(--config --old --new --limit),
+      flags: %w(--include-tests),
+      lists: [] of String,
+    )
+    config = load_config(options)
+    old_path = File.expand_path(required(options, "--old"))
+    new_path = File.expand_path(required(options, "--new"))
+    ledger = Porting::CLI::InventoryRead.run(config, nil)
+    document = JSON.parse(ledger["document_json"]?.try(&.as_s?) ||
+                          raise Porting::CLI::CommandError.new("invalid_inventory", "Inventory returned no document", 1))
+    result = Porting::App::VendorReport.report(
+      JSON.parse(File.read(old_path)),
+      JSON.parse(File.read(new_path)),
+      document,
+      include_tests: options.flags.includes?("--include-tests"),
+    )
+    if raw_limit = options.values["--limit"]?
+      limit = raw_limit.to_i?
+      raise Porting::CLI::CommandError.new("usage_error", "--limit must be a positive integer", 2) unless limit && limit > 0
+      units = result["units"].as_a
+      result.as_h["units"] = JSON.parse(units.first(limit).to_json)
+    end
+    emit_result(output, "vendor-report", config, result)
     0
   end
 
@@ -676,10 +711,12 @@ module Porting::App
            #{program_name} audit --config PATH --language LANG [options]
            #{program_name} import --config PATH --baseline FILE --tsv FILE [--out FILE] [--source-map FILE]
            #{program_name} worklist --config PATH [--report FILE] [--limit N]
+           #{program_name} vendor-report --config PATH --old FILE --new FILE [--limit N]
            #{program_name} reconcile --typed --config PATH --source-language LANG [options]
 
-    Commands: baseline, audit, export, import, worklist, discover, typed, inventory, initialize,
-              verify, check, update, complete, refresh, migrate, reconcile, plan
+    Commands: baseline, audit, export, import, worklist, vendor-report, discover, typed,
+              inventory, initialize, verify, check, update, complete, refresh, migrate,
+              reconcile, plan
     TEXT
   end
 end
