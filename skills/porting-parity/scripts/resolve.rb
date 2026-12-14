@@ -181,6 +181,8 @@ module PortingResolver
       Gem::Package::TarReader.new(gzip) do |tar|
         tar.each do |entry|
           name = entry.full_name
+          # PAX metadata headers carry no payload; TarReader surfaces them.
+          next if ["x", "g"].include?(entry.header.typeflag)
           if entry.directory?
             next if ["", ".", "./"].include?(name)
             validate_entry!(name, seen) { |parts| FileUtils.mkdir_p(root.join(*parts).to_s) }

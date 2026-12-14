@@ -88,7 +88,7 @@ class ResolverFixtures
     "porting-#{target}.tar.gz"
   end
 
-  def fixture(target, change: nil, extra: nil)
+  def fixture(target, change: nil, extra: nil, pax: false)
     binary = PortingResolver.binary_name(target)
     @cache_binary = File.join(@cache, VERSION, target, binary)
     @archive = archive_for(target)
@@ -107,19 +107,48 @@ class ResolverFixtures
     members[PortingResolver::MANIFEST] = JSON.generate(manifest)
     members.merge!(extra) if extra
     archive = File.join(@downloads, @archive)
-    write_archive(archive, members)
+    write_archive(archive, members, pax: pax ? pax_global_header : nil)
     File.write("#{archive}.sha256", "#{PortingResolver.digest(archive)}  #{@archive}\n")
     archive
   end
 
-  def write_archive(path, members)
+  # A PAX global header, as git archive emits for GitHub source tarballs.
+  def pax_global_header
+    value = "#{Digest::SHA1.hexdigest('pax')}\n"
+    payload = ""
+    length = 0
+    loop do
+      payload = "#{length} comment=#{value}"
+      break if payload.bytesize == length
+      length = payload.bytesize
+    end
+    payload += "\0" * ((512 - payload.bytesize % 512) % 512)
+    header = "\0".b * 512
+    header[0, 10] = "pax_global"
+    header[100, 8] = format("%07o\0", 0o644)
+    header[108, 8] = format("%07o\0", 0)
+    header[116, 8] = format("%07o\0", 0)
+    header[124, 12] = format("%011o\0", payload.bytesize)
+    header[136, 12] = format("%011o\0", 0)
+    header[148, 8] = " " * 8
+    header[156] = "g"
+    header[257, 6] = "ustar\0"
+    header[263, 2] = "00"
+    header[148, 8] = format("%06o\0 ", header.bytes.sum)
+    header + payload.b
+  end
+
+  def write_archive(path, members, pax: nil)
+    body = StringIO.new
+    Gem::Package::TarWriter.new(body) do |tar|
+      members.each do |name, data|
+        tar.add_file_simple(name, 0o644, data.bytesize) { |io| io.write(data) }
+      end
+    end
     File.open(path, "wb") do |file|
       Zlib::GzipWriter.wrap(file) do |gzip|
-        Gem::Package::TarWriter.new(gzip) do |tar|
-          members.each do |name, data|
-            tar.add_file_simple(name, 0o644, data.bytesize) { |io| io.write(data) }
-          end
-        end
+        gzip.write(pax) if pax
+        gzip.write(body.string)
       end
     end
   end
@@ -193,6 +222,12 @@ class ResolverFixtures
       checksum = File.join(@downloads, "#{@archive}.sha256")
       File.write(checksum, "#{'0' * 64}  #{@archive}\n")
       assert_raises(/Checksum mismatch/) { resolve(@target) }
+    end
+
+    test("pax metadata headers are ignored") do
+      @target = "linux-x86_64"
+      fixture(@target, pax: true)
+      assert_equal("fake-binary", File.binread(resolve(@target).to_s))
     end
 
     test("the wrapper prints one absolute path") do
