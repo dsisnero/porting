@@ -144,8 +144,9 @@ reviewed store migrations before adopting the new IDs.
 
    A large ledger keeps the ids in a file instead:
    `{"scope": "plans/inventory/<language>_scope.json"}`, resolved against the
-   config directory. `audit` errors on a scoped id that discovery cannot find,
-   and warns about ledger rows outside the scope.
+   config directory. `reconcile` writes the resolved ids back inline, so
+   regenerate the scope file after reconciling. `audit` errors on a scoped id
+   that discovery cannot find, and warns about ledger rows outside the scope.
 
 3. Migrating an existing ledger? Merge its decisions into the seed:
 

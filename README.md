@@ -103,6 +103,9 @@ For a large curated ledger, point `scope` at a JSON array instead of inlining it
 {"workflow": {"planning": {"scope": "plans/inventory/rust_scope.json"}}}
 ```
 
+`audit`, `inventory` and `plan` read that file; `reconcile` writes the resolved
+ids back inline, so regenerate the scope or reseed after a reconcile.
+
 Rows outside the scope are reported as a warning, and a scoped id that discovery
 never sees is an error. Every scope must contain nonblank strings and be
 nonempty. File-backed scopes work in audit, reconciliation and planning.
