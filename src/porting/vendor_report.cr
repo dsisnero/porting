@@ -32,76 +32,23 @@ module Porting::App::VendorReport
     new_entities = entities(new_snapshot, "new")
     recorded = recorded_statuses(inventory)
 
-    units = [] of Unit
-    unchanged = 0
-    changed = 0
-    retired = 0
-    added = 0
-    moved = 0
+    units, unchanged, missing = classify_existing(old_entities, new_entities, recorded)
+    additions = new_entities.reject { |id, _| old_entities.has_key?(id) }.to_a
+    pairs = pair_moves(missing, additions)
+    paired_old = pairs.map(&.[0]).to_set
+    paired_new = pairs.map(&.[2]).to_set
 
-    missing = [] of {String, Entity}
-    old_entities.each do |id, previous|
-      current = new_entities[id]?
-      unless state = recorded[id]?
-        next
-      end
-
-      if current.nil?
-        missing << {id, previous}
-      elsif current == previous
-        unchanged += 1
-      else
-        changed += 1
-        reasons = [] of String
-        reasons << "signature changed" unless current.signature == previous.signature
-        reasons << "kind changed" unless current.kind == previous.kind
-        reasons << "name changed" unless current.name == previous.name
-        units << Unit.new(id, "changed", priority_for("changed", state), state, current.kind,
-          previous.signature, current.signature, reasons)
-      end
-    end
-
-    new_only = [] of {String, Entity}
-    new_entities.each do |id, current|
-      next if old_entities.has_key?(id)
-
-      new_only << {id, current}
-    end
-
-    # A declaration that moved (file rename or module move) appears as a
-    # retirement plus an addition with the same kind and name. Pair those
-    # first so only genuine removals and additions remain.
-    pairs = pair_moves(missing, new_only)
-    paired_old = Set(String).new
-    paired_new = Set(String).new
     pairs.each do |old_id, old_entity, new_id, new_entity|
-      paired_old << old_id
-      paired_new << new_id
-      state = recorded[old_id]
-      moved += 1
-      reasons = [] of String
-      reasons << "signature changed" unless old_entity.signature == new_entity.signature
-      reasons << "declaration moved upstream"
-      units << Unit.new(new_id, "moved", priority_for("moved", state), state, new_entity.kind,
-        old_entity.signature, new_entity.signature, reasons, old_id)
+      units << moved_unit(old_id, old_entity, new_id, new_entity, recorded[old_id])
     end
-
     missing.each do |id, previous|
-      next if paired_old.includes?(id)
-
-      state = recorded[id]
-      retired += 1
-      units << Unit.new(id, "retired", priority_for("retired", state), state, previous.kind,
-        previous.signature, nil, ["upstream declaration removed"])
+      units << retired_unit(id, previous, recorded[id]) unless paired_old.includes?(id)
     end
-
-    new_only.each do |id, current|
+    additions.each do |id, current|
       next if paired_new.includes?(id)
       next if !include_tests && CODE_EXCLUDED_KINDS.includes?(current.kind)
 
-      added += 1
-      units << Unit.new(id, "added", 3, recorded[id]?, current.kind, nil, current.signature,
-        ["new upstream declaration outside the ledger"])
+      units << added_unit(id, current, recorded[id]?)
     end
 
     units.sort_by! { |unit| {unit.priority, unit.id} }
@@ -109,10 +56,10 @@ module Porting::App::VendorReport
       "tracked"   => recorded.size,
       "compared"  => old_entities.size,
       "unchanged" => unchanged,
-      "changed"   => changed,
-      "moved"     => moved,
-      "retired"   => retired,
-      "added"     => added,
+      "changed"   => units.count { |unit| unit.change == "changed" },
+      "moved"     => pairs.size,
+      "retired"   => units.count { |unit| unit.change == "retired" },
+      "added"     => units.count { |unit| unit.change == "added" },
     }
     JSON.parse(JSON.build do |json|
       json.object do
@@ -136,6 +83,55 @@ module Porting::App::VendorReport
         end
       end
     end)
+  end
+
+  private def self.classify_existing(old_entities : Hash(String, Entity), new_entities : Hash(String, Entity),
+                                     recorded : Hash(String, String)) : {Array(Unit), Int32, Array({String, Entity})}
+    units = [] of Unit
+    unchanged = 0
+    missing = [] of {String, Entity}
+    old_entities.each do |id, previous|
+      current = new_entities[id]?
+      unless state = recorded[id]?
+        next
+      end
+      if current.nil?
+        missing << {id, previous}
+      elsif current == previous
+        unchanged += 1
+      else
+        units << changed_unit(id, previous, current, state)
+      end
+    end
+    {units, unchanged, missing}
+  end
+
+  private def self.changed_unit(id : String, previous : Entity, current : Entity, state : String) : Unit
+    reasons = [] of String
+    reasons << "signature changed" unless current.signature == previous.signature
+    reasons << "kind changed" unless current.kind == previous.kind
+    reasons << "name changed" unless current.name == previous.name
+    Unit.new(id, "changed", priority_for("changed", state), state, current.kind,
+      previous.signature, current.signature, reasons)
+  end
+
+  private def self.moved_unit(old_id : String, previous : Entity, new_id : String, current : Entity,
+                              state : String?) : Unit
+    reasons = [] of String
+    reasons << "signature changed" unless previous.signature == current.signature
+    reasons << "declaration moved upstream"
+    Unit.new(new_id, "moved", priority_for("moved", state), state, current.kind,
+      previous.signature, current.signature, reasons, old_id)
+  end
+
+  private def self.retired_unit(id : String, previous : Entity, state : String?) : Unit
+    Unit.new(id, "retired", priority_for("retired", state), state, previous.kind,
+      previous.signature, nil, ["upstream declaration removed"])
+  end
+
+  private def self.added_unit(id : String, current : Entity, state : String?) : Unit
+    Unit.new(id, "added", 3, state, current.kind, nil, current.signature,
+      ["new upstream declaration outside the ledger"])
   end
 
   private def self.priority_for(change : String, state : String?) : Int32
