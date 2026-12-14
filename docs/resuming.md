@@ -179,9 +179,6 @@ Crystal grammar pin is the fork commit `807c334`.
    (re-verify changed rows; the engine forbids downgrading `ported` with
    `update`), retire-only proposal handling, and optional config-scope update
    after migration.
-7. Makefile: `make test` rebuilds a flagless `bin/porting`; add a target that
-   keeps a full build (or note the `make build-full` re-run) so sqlite commands
-   do not fail after tests.
 
 ## 2. Confirm the working tree
 

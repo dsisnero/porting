@@ -50,6 +50,7 @@ make lint         # format check, rumdl on docs, ameba on src and spec
 make build        # shards build porting
 make test         # build, then crystal spec
 make build-full   # build with native, sqlite and process backends
+make test-full    # build-full, then crystal spec with matching backend flags
 make clean        # remove temp/ and built binaries
 ```
 
@@ -62,11 +63,12 @@ shards build porting -Dporting_native -Dporting_sqlite -Dporting_process
 crystal spec -Dporting_native -Dporting_sqlite -Dporting_process
 ```
 
-`make build-full` builds all three. Check the result with
-`bin/porting capabilities`; it reports each compiled backend and whether
-process verification is available on this platform. A compiled SQLite backend
-does not initialize a store by itself, and native discovery does not install
-grammars.
+`make build-full` builds all three, and `make test-full` builds that binary and
+runs the specs with the same flags so the full binary stays in place. Check the
+result with `bin/porting capabilities`; it reports each compiled backend and
+whether process verification is available on this platform. A compiled SQLite
+backend does not initialize a store by itself, and native discovery does not
+install grammars.
 
 ## Working on the engine locally
 

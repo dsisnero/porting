@@ -5,7 +5,7 @@ BIN := bin/$(TARGET)
 BACKEND_FLAGS := -Dporting_native -Dporting_sqlite -Dporting_process
 
 .PHONY: install update sidecars format format-check docs-lint lint build \
-	build-full grammars test clean
+	build-full grammars test test-full clean
 
 install:
 	$(SHARDS) install --skip-postinstall --skip-executables
@@ -44,6 +44,10 @@ grammars:
 # The specs execute bin/porting, so build it first.
 test: build
 	$(CRYSTAL) spec
+
+# Keep the full-backend binary in place while running the matching specs.
+test-full: build-full
+	$(CRYSTAL) spec $(BACKEND_FLAGS)
 
 clean:
 	rm -rf ./temp

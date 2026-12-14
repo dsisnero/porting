@@ -17,12 +17,18 @@ make test
 `make test` builds `bin/porting` first, because `spec/porting_spec.cr` executes
 that binary. Running `crystal spec` alone works only after a build.
 
-For optional backends, use the same flags on both commands:
+For optional backends, use the same flags on both commands, or run the combined
+target:
 
 ```bash
+make test-full
+
 shards build porting -Dporting_native -Dporting_sqlite -Dporting_process
 crystal spec -Dporting_native -Dporting_sqlite -Dporting_process
 ```
+
+`make test-full` leaves `bin/porting` built with all three backends; plain
+`make test` rebuilds it without flags.
 
 ## What is covered
 
