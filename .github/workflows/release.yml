@@ -59,10 +59,12 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF
           cmake --build /tmp/tree-sitter-lib/build --config Release
           cmake --install /tmp/tree-sitter-lib/build --prefix /c/tree-sitter
-          printf '%s\n' 'LIB=C:\vcpkg\installed\x64-windows\lib;C:\tree-sitter\lib' >> "$GITHUB_ENV"
-          echo 'INCLUDE=/c/tree-sitter/include' >> "$GITHUB_ENV"
+          {
+            printf '%s\n' 'LIB=C:\vcpkg\installed\x64-windows\lib;C:\tree-sitter\lib'
+            printf '%s\n' 'CRYSTAL_LIBRARY_PATH=C:\vcpkg\installed\x64-windows\lib;C:\tree-sitter\lib'
+            echo 'INCLUDE=/c/tree-sitter/include'
+          } >> "$GITHUB_ENV"
           printf '%s\n' 'C:\vcpkg\installed\x64-windows\bin' >> "$GITHUB_PATH"
-          cp /c/tree-sitter/lib/tree-sitter.lib "$(dirname "$(command -v crystal)")/../lib/"
 
       - name: Install shards
         run: shards install --skip-postinstall --skip-executables
