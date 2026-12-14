@@ -98,6 +98,9 @@ a directory reference with the files it contains. Its result separates
 `unmatched_outside_scope` rows from `unmatched_id_drift` and lists the
 `suggested_includes` the ledger implies.
 
+`reconcile --typed` accepts `--include-tests` to map test declarations when the
+ledger tracks them; `baseline` and `audit` accept the same flag.
+
 When the source root also contains vendored, example or generated trees, declare
 the curated set in the config and `audit` only requires rows for those symbols:
 

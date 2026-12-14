@@ -206,7 +206,9 @@ reviewed store migrations before adopting the new IDs.
    Use `--include` for the source subtree and `--target-include` for the
    Crystal subtree. Without them the typed scan covers the whole source and
    target roots. Set `match_owner: true` in the rules for object-oriented ports;
-   it reduces ambiguous method matches substantially.
+   it reduces ambiguous method matches substantially. Add `--include-tests`
+   when the ledger tracks test declarations; it mirrors `baseline --include-tests`
+   and keeps Rust tests in the source snapshot.
 
 6. Plan:
 
@@ -234,7 +236,10 @@ reviewed store migrations before adopting the new IDs.
    Use `--include` for the source subtree and `--target-include` for the
    Crystal subtree. Without them the typed scan covers the whole source and
    target roots. Set `match_owner: true` in the rules for object-oriented ports;
-   it reduces ambiguous method matches substantially.
+   it reduces ambiguous method matches substantially. Pass `--include-tests`
+   when the ledger tracks test declarations: it mirrors
+   `baseline --include-tests` and keeps Rust tests in the source snapshot
+   instead of dropping them.
 
 ## The loop
 

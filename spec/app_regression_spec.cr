@@ -1,4 +1,5 @@
 require "./spec_helper"
+require "../src/porting/app"
 require "file_utils"
 
 module AppRegression
@@ -181,3 +182,30 @@ end
     end
   end
 {% end %}
+
+describe "manifest snapshots" do
+  it "includes Rust test declarations only when tests are requested" do
+    data = JSON.parse({
+      "files" => [
+        {
+          "path"         => "vendor/lib.rs",
+          "language"     => "rust",
+          "status"       => "ok",
+          "declarations" => [
+            {"kind" => "function", "name" => "run", "qualified_name" => "run", "file" => "vendor/lib.rs"},
+            {"kind" => "function", "name" => "it_runs", "qualified_name" => "it_runs", "file" => "vendor/lib.rs"},
+          ],
+          "discovery_items" => [
+            {"name" => "it_runs", "scope" => "test"},
+          ],
+        },
+      ],
+    }.to_json)
+
+    compact = Porting::App::Manifest.snapshot(data)["entities"].as_a.map { |entry| entry["id"].as_s }
+    full = Porting::App::Manifest.snapshot(data, include_tests: true)["entities"].as_a.map { |entry| entry["id"].as_s }
+
+    compact.should eq(["vendor/lib.rs::function::run"])
+    full.should eq(["vendor/lib.rs::function::run", "vendor/lib.rs::function::it_runs"])
+  end
+end

@@ -72,13 +72,13 @@ module Porting::App::Manifest
     JSON.parse(document)
   end
 
-  def snapshot(data : JSON::Any) : JSON::Any
+  def snapshot(data : JSON::Any, include_tests : Bool = false) : JSON::Any
     document = JSON.build do |json|
       json.object do
         json.field "version", 1
         json.field "entities" do
           json.array do
-            typed_declarations(data).each do |entry|
+            typed_declarations(data, include_tests).each do |entry|
               json.object do
                 json.field "id", entry.item.id
                 json.field "name", entry.short_name
@@ -97,18 +97,19 @@ module Porting::App::Manifest
   end
 
   def typed_items(data : JSON::Any, kinds : Set(String)) : Array(Item)
-    typed_declarations(data).map(&.item).select { |item| kinds.includes?(item.kind) }.sort_by!(&.id)
+    typed_declarations(data, false).map(&.item).select { |item| kinds.includes?(item.kind) }.sort_by!(&.id)
   end
 
-  private def typed_declarations(data : JSON::Any) : Array(TypedItem)
+  private def typed_declarations(data : JSON::Any, include_tests : Bool) : Array(TypedItem)
     entries = files(data).flat_map do |file|
       next [] of TypedItem unless file["status"]?.try(&.as_s?) == "ok"
 
       # Rust native discovery classifies these functions as tests, so keep
-      # them out of the source declaration projection.
+      # them out of the source declaration projection unless the caller asked
+      # for tests (baseline and reconcile both accept --include-tests).
       tests = rust_tests(file)
       (file["declarations"]?.try(&.as_a?) || [] of JSON::Any).compact_map do |declaration|
-        typed_declaration(declaration, tests)
+        typed_declaration(declaration, tests, include_tests)
       end
     end
     name_counts = entries.tally_by(&.item.id)
@@ -125,13 +126,13 @@ module Porting::App::Manifest
     end
   end
 
-  private def typed_declaration(declaration : JSON::Any, tests : Set(String)) : TypedItem?
+  private def typed_declaration(declaration : JSON::Any, tests : Set(String), include_tests : Bool) : TypedItem?
     native = declaration["kind"]?.try(&.as_s?) || return nil
     kind = Catalog.canonical_kind(native) || return nil
     path = declaration["file"]?.try(&.as_s?) || return nil
     name = declaration["name"]?.try(&.as_s?) || return nil
     qualified = declaration["qualified_name"]?.try(&.as_s?) || name
-    return nil if kind == "function" && tests.includes?(qualified)
+    return nil if !include_tests && kind == "function" && tests.includes?(qualified)
 
     item = Item.new(Catalog.id(path, kind, qualified), kind, qualified)
     TypedItem.new(item, path, name, declaration["signature"]?.try(&.as_s?),

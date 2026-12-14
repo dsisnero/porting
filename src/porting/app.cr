@@ -477,7 +477,7 @@ module Porting::App
           target_root: config.target_root,
         }.to_json)
         scoped = Porting::CLI::Configuration.load(config_path)
-        declaration_snapshot(scoped, "source", language, includes, excludes, grammar).document
+        declaration_snapshot(scoped, "source", language, includes, excludes, grammar, false).document
       ensure
         File.delete(config_path) if File.exists?(config_path)
       end
@@ -702,7 +702,7 @@ module Porting::App
     options = parse_options(
       args,
       values: %w(--config --source-language --target-language --rules --out --grammar-dir),
-      flags: %w(--typed),
+      flags: %w(--typed --include-tests),
       lists: %w(--include --exclude --target-include --target-exclude --scope),
     )
     config = load_config(options)
@@ -712,6 +712,7 @@ module Porting::App
     grammar = Catalog.grammar_directory(options.values["--grammar-dir"]?)
     Catalog.validate_grammars!(grammar, source)
     Catalog.validate_grammars!(grammar, target)
+    include_tests = options.flags.includes?("--include-tests")
     includes = options.lists["--include"]
     excludes = options.lists["--exclude"]
     target_includes = options.lists["--target-include"]
@@ -720,8 +721,8 @@ module Porting::App
                                    File.join(File.dirname(config_path), "plans", "generated", "parity", source))
     original_config = File.read(config_path)
 
-    source_declarations = declaration_snapshot(config, "source", source, includes, excludes, grammar)
-    target_declarations = declaration_snapshot(config, "target", target, target_includes, target_excludes, grammar)
+    source_declarations = declaration_snapshot(config, "source", source, includes, excludes, grammar, include_tests)
+    target_declarations = declaration_snapshot(config, "target", target, target_includes, target_excludes, grammar, include_tests)
     rules = options.values["--rules"]?.try { |path| File.expand_path(path) } ||
             File.join(File.dirname(config_path), "plans", "parity_rules.yml")
     unless File.file?(rules)
@@ -825,17 +826,17 @@ module Porting::App
 
   private def self.declaration_snapshot(config : Porting::CLI::Configuration, side : String, language : String,
                                         includes : Array(String), excludes : Array(String),
-                                        grammar : String) : DeclarationSnapshot
+                                        grammar : String, include_tests : Bool) : DeclarationSnapshot
     snapshot = JSON.parse("null")
     warnings = [] of String
     with_scoped_config(config, side, language, includes, excludes, grammar) do |scoped|
       if Catalog::TYPED_LANGUAGES.includes?(language)
         data = typed(scoped)
-        snapshot = Manifest.snapshot(data)
+        snapshot = Manifest.snapshot(data, include_tests)
         warnings = typed_warnings(data)
       else
         data = discover(scoped)
-        items = Manifest.items(data, "source", false, Catalog::DEFAULT_KINDS)
+        items = Manifest.items(data, "source", include_tests, Catalog::DEFAULT_KINDS)
         snapshot = Manifest.discovery_snapshot(items)
         warnings = discovery_warnings(data)
       end

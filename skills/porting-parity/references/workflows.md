@@ -49,7 +49,10 @@ unmapped/ambiguous/missing work; `plan` works when completion assessments are
 configured. Scope the scan
 with `--include`/`--exclude` for the source tree and
 `--target-include`/`--target-exclude` for the Crystal tree; otherwise it covers
-the whole `source_root` and `target_root`.
+the whole `source_root` and `target_root`. Pass `--include-tests` to reconcile
+test declarations as well, mirroring `baseline --include-tests`; without it the
+typed source snapshot drops Rust tests, so a ledger that tracks them can never
+map those rows.
 
 ## Migrating an existing ledger
 
