@@ -361,6 +361,49 @@ describe "porting import" do
   end
 end
 
+describe "porting import generic owners" do
+  it "matches legacy names that carry generic parameters" do
+    directory = File.tempname("porting-import-generics-spec")
+    begin
+      project = File.join(directory, "project")
+      Dir.mkdir_p(project)
+      baseline = File.join(project, "baseline.json")
+      File.write(baseline, {
+        schema_version: 1,
+        kinds:          ["method"],
+        rows:           [
+          {id:         "src/generator.rs::method::Generator.impl_fast_loop",
+           subject:    {kind: "method", name: "impl_fast_loop", owner: "Generator"},
+           decision:   {recorded_status: "missing"},
+           references: [] of String},
+        ],
+      }.to_json)
+      legacy = File.join(project, "legacy.tsv")
+      File.write(legacy, <<-TSV)
+        source_id\tkind\tstatus\tcrystal_refs
+        src/generator.rs::method::Generator<'a>.impl_fast_loop\tmethod\tported\tsrc/generator.cr
+        TSV
+      config = File.join(project, "porting.json")
+      File.write(config, {version: 1, source_root: ".", target_root: "."}.to_json)
+      merged = File.join(project, "merged.json")
+
+      status, stdout, stderr = run_porting(
+        ["import", "--config", config, "--baseline", baseline, "--tsv", legacy, "--out", merged],
+      )
+      status.should eq(0)
+      stderr.should be_empty
+      result = JSON.parse(stdout)["result"]
+      result["matched"].as_i.should eq(1)
+      result["updated"].as_i.should eq(1)
+      row = JSON.parse(File.read(merged))["rows"].as_a.first
+      row["decision"]["recorded_status"].as_s.should eq("ported")
+      row["references"].as_a.first["locator"].as_s.should eq("src/generator.cr")
+    ensure
+      FileUtils.rm_rf(directory)
+    end
+  end
+end
+
 describe "porting import documentation references" do
   it "records documentation refs for divergences without an implementation" do
     directory = File.tempname("porting-import-docs-spec")

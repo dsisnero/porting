@@ -22,7 +22,7 @@ shards:
 
   chiasmus:
     git: https://github.com/dsisnero/chiasmus.cr.git
-    version: 0.3.6+git.commit.e315b45b5e5c7c888b357562e37913137041cfa5
+    version: 0.3.6+git.commit.7b1635dbd499109f0ed1234e704ccff5987643bf
 
   clip:
     git: https://github.com/erdnaxeli/clip.git
@@ -38,7 +38,7 @@ shards:
 
   crig:
     git: https://github.com/dsisnero/crig.git
-    version: 0.44.0+git.commit.d889304aaf4002adcaaca8fe0dec1b27f9b01b17
+    version: 0.44.0+git.commit.9d754308c43bc94375a00782c9a35cd0c59c9e09
 
   crig-postgres:
     git: https://github.com/dsisnero/crig-postgres.git

@@ -94,15 +94,21 @@ shard.
   skill now documents scope-from-ledger, status mapping, the `"completion": true`
   effect on `plan`, and worked `renames`/`consolidate`/`owner_aliases` examples
   in `templates/parity_rules.yml`.
+- The engine fixes are on `dsisnero/chiasmus.cr` branch
+  `fix/porting-adoption-ergonomics` (commit `7b1635d`), and `shard.yml` pins that
+  branch (`shard.lock` `e315b45` → `7b1635d`). Verified against the probes:
+  logos discovery failure details list the two fixture files instead of 622
+  items; bubbletea typed diagnostics name lines 662 and 224; logos import
+  matching rose from 158 to 187 of 269 IDs through generic-parameter
+  normalization; `initialize` creates a nested store path.
 
 ### Next up
 
-1. Chiasmus fixes, then move the pin and record the old/new SHAs:
-   shape `discovery_incomplete` details around the failed files instead of the
-   whole payload (logos buries 2 files in 622 items), include the position of a
-   recovered syntax error in the diagnostic (bubbletea's has none), normalize
-   generic parameters in legacy IDs (`Generator<'a>.fn` left 111 logos rows
-   unmatched), and create the store's parent directory on `initialize`.
+1. Open and merge the `dsisnero/chiasmus.cr` PR for branch
+   `fix/porting-adoption-ergonomics` (commit `7b1635d`); it carries the four
+   engine fixes (failure details, error locations, legacy generic IDs, store
+   parents). After the merge, move `shard.yml` back to `branch: main`, run
+   `shards update chiasmus`, record the new main SHA and re-run the probes.
 2. Grammar fork: parse block-shorthand assignment (`&.setter = value`,
    `&.setter=(value)`); it is the only thing blocking bubbletea's typed
    reconcile, with a two-line reproducer. Then keep the existing pin rules.

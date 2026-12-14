@@ -304,7 +304,7 @@ module Porting::App::LedgerImport
     # prefix and the separators within a qualified symbol belong to the fields.
     if match = id.match(/\A(.+?)(::|:(?![\/\\]))(.+)\z/)
       if match[2] == "::"
-        if parts = canonical_parts(id)
+        if parts = Porting::Identity::LegacyID.new(id).normalized_parts?
           return parts
         end
       elsif !match[1].blank? && !match[3].blank? && !match[3].starts_with?(':')
