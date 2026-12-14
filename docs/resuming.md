@@ -42,17 +42,25 @@ shard.
   repository. The resolver is `skills/porting-parity/scripts/resolve.rb`
   (Ruby 2.6+), every platform ships `porting-<platform>.tar.gz`, and
   `scripts/release_assets.rb` writes the manifest, archive and checksum.
-- The skill is published at `skills-v0.1.1` (the Ruby conversion; `skills-v0.1.0`
-  was the earlier Python one). `gh skill install dsisnero/porting
-  porting-parity` resolves that tag and installs all nine files.
+- The skill is published at `skills-v0.1.2` (import flags, adoption guidance and
+  rules template; `skills-v0.1.1` was the Ruby conversion and `skills-v0.1.0`
+  the earlier Python one). `gh skill install dsisnero/porting porting-parity`
+  resolves that tag and installs all nine files; the opencode and codex copies
+  are installed at `skills-v0.1.2` with `gh skill`.
 - The first binary release (`v0.1.0`) exposed a portability defect: the
   archives linked runner-only libraries (`/opt/homebrew/opt/openssl@1.1`,
   CI-built `libtree-sitter`, MSYS2 DLLs). `scripts/release_bundle.rb` now
   bundles every non-system dependency, rewrites how it is found and fails
   packaging when one is left over. `v0.1.0` was republished from that workflow:
   four platforms, checksums, and `smoke_release.rb` on the extracted archive.
-- `v0.1.0` installs and runs from GitHub: the archived resolver in
-  `skills-v0.1.1` picks it, verifies checksums and manifest, and the installed
+- Binary release `v0.1.1` is published from tag `v0.1.1` (`adf4887`) for
+  `darwin-aarch64`, `darwin-x86_64`, `linux-x86_64` and `windows-x86_64` with
+  the Chiasmus `main` pin (`52eb932`), the Crystal grammar pin (`807c334`) and
+  the Windows directory-reference fix. The release workflow runs the
+  full-backend specs and `smoke_release.rb` against each extracted archive;
+  `v0.1.0` remains available.
+- `v0.1.1` installs and runs from GitHub: the archived resolver in
+  `skills-v0.1.2` picks it, verifies checksums and manifest, and the installed
   binary reports `porting.cli-v1`. The macOS bundle links only
   `@loader_path/lib/*` (plus `/usr/lib`), is ad-hoc signed, and passes
   `smoke_release.rb`; Linux ships `lib/` with a `$ORIGIN` rpath; Windows ships
@@ -161,21 +169,17 @@ Crystal grammar pin is the fork commit `807c334`.
 2. Clean up pdfbox's legacy ledger if adopting it: 3,540 unmatched legacy IDs
    and 2,857 reference errors (directory `src` and missing refs); alef needs a
    declaration-symbol ledger and Crystal target source first.
-3. Run the `v0.1.0` bundle on clean Linux and Windows hosts (the CI runners only
+3. Run the `v0.1.1` bundle on clean Linux and Windows hosts (the CI runners only
    prove it structurally: bundled `lib/` with `$ORIGIN`, DLLs beside
-   `porting.exe`). `ruby scripts/verify_skill_release.rb skills-v0.1.1` plus
-   `ruby scripts/smoke_release.rb <asset> v0.1.0 <platform>` is the check.
-4. Re-publish the skill as `skills-v0.1.2`: the import flags, adoption guidance
-   and rules template are already committed. `gh skill publish --dry-run`, then
-   `gh skill publish --tag skills-v0.1.2`, then
-   `ruby scripts/verify_skill_release.rb skills-v0.1.2`. `gh skill install`
-   resolves the newest release tag, so every later `skills/porting-parity/`
-   change needs the same republish.
-5. Fold the implementation loop from `crystal_forge`'s `porting-to-crystal` skill
+   `porting.exe`). `ruby scripts/verify_skill_release.rb skills-v0.1.2` plus
+   `ruby scripts/smoke_release.rb <asset> v0.1.1 <platform>` is the check.
+   (The archived resolver test already installs from the GitHub release and
+   checks `porting.cli-v1`; keep `skills-v*` and `v*` tags separate.)
+4. Fold the implementation loop from `crystal_forge`'s `porting-to-crystal` skill
    into this skill (see **Port behavior**), add **Navigate with chiasmus**, then
    retire that skill and fix references in `chiasmus/AGENTS.md`, `crig`, `huh`
    and the Forge skills. Forge `v1.14.0` already routes parity work here.
-6. Finish the vendor-bump ergonomics: a runner for `stale-completion.json`
+5. Finish the vendor-bump ergonomics: a runner for `stale-completion.json`
    (re-verify changed rows; the engine forbids downgrading `ported` with
    `update`), retire-only proposal handling, and optional config-scope update
    after migration.
