@@ -23,7 +23,7 @@
     "crystal": {
       "source": "tree-sitter-crystal",
       "repo": "https://github.com/dsisnero/tree-sitter-crystal.git",
-      "commit": "b8f219cf2b558c90ae77de834c46bbcde68abccd",
+      "commit": "0f12df9cc3e3256704e887d9913f9809b3f5989a",
       "subdir": ""
     },
     "ruby": {

@@ -29,7 +29,9 @@ shard.
   106 upstream signature changes queued for the next port batch. Its plan
   record is `crig/plans/parity/next/v0472-repin.md`.
 - The crystal grammar is pinned to the `dsisnero/tree-sitter-crystal` fork
-  (`fix/contextual-end`); no upstream PR by decision.
+  (`fix/contextual-end`, commit `0f12df9`), which adds block-shorthand setter
+  parsing and keyword declaration names (`begin`, `else`, `end`, `select`); no
+  upstream PR by decision.
 - The skill publishes through `gh skill` with `skills-v*` tags. The resolver no
   longer trusts the newest release: it walks the release list and takes the
   first published release that ships the host archive and checksum, so a
@@ -77,12 +79,13 @@ shard.
   header breaks import (`invalid_ledger: Ledger has no status column`);
   `--include-tests` exists on baseline/audit but not on `reconcile --typed`, so
   ledgers that track tests cannot reconcile those rows; legacy kind aliases
-  (`const`, `func`, `struct`) normalize correctly; and two Crystal files fail
-  typed extraction because the pinned grammar cannot parse block-shorthand
+  (`const`, `func`, `struct`) normalize correctly; and two Crystal files failed
+  typed extraction because the pinned grammar could not parse block-shorthand
   assignments (`@input_scanner.try(&.logger = @logger)` in
   `src/tea/tty.cr:224`, `@renderer.try &.syncd_updates=(true)` in
   `src/tea.cr:662`; reproducer `x.try(&.itself = 2)`), with no location in the
-  `syntax_error` diagnostic.
+  `syntax_error` diagnostic. The grammar fork pin now parses both and the
+  bubbletea typed reconcile succeeds.
 - Import ergonomics landed (`e0ceeb0`): `--status-map`, `--ref-prefix`,
   `--expand-dir-refs`, header detection after comment preambles, and the
   `unmatched` split into `unmatched_outside_scope` / `unmatched_id_drift` with
@@ -109,13 +112,16 @@ shard.
   removed `vendor/huh/accessibility` package), but its audit reports 119
   `references required` because that ledger's `-` column holds a stale
   `src/spec/examples` path rather than evidence, so it needs ref backfill. Its
-  typed reconcile is blocked by a second grammar gap: `property select :
-  SelectKeyMap` fails in `src/huh/keymap.cr:14` and `:302`.
+  typed reconcile now succeeds with the grammar fork pin (2046 mappings, 231
+  target matches) instead of failing on `property select : SelectKeyMap` in
+  `src/huh/keymap.cr:14` and `:302`. Bubbletea typed reconcile also succeeds
+  with the new grammar (1291 mappings, 608 target matches).
 
 ### Reset handoff
 
 The tree is clean and every change is pushed. Chiasmus PRs #2, #3 and #4 are
-merged and the shard pin is `branch: main` (`shard.lock` `52eb932`).
+merged and the shard pin is `branch: main` (`shard.lock` `52eb932`). The
+Crystal grammar pin is the fork commit `0f12df9`.
 
 - **Probe evidence** lives in `temp/<repo>-probe/` (logos, codespan,
   bubbletea, lipgloss, huh) and is wiped by `make clean`; the numbers and
@@ -124,40 +130,31 @@ merged and the shard pin is `branch: main` (`shard.lock` `52eb932`).
 
 ### Next up
 
-1. Grammar fork: the two adoption blockers — block-shorthand assignment
-   (`&.setter = value`, `&.setter=(value)`; bubbletea `src/tea.cr:662`,
-   `src/tea/tty.cr:224`) and keyword macro/property names (`property select :
-   SelectKeyMap`; huh `src/huh/keymap.cr:14`, `:302`) — are fixed on
-   `dsisnero/tree-sitter-crystal` `fix/contextual-end` at `0f12df9`. Pin that
-   commit in `grammars/manifest.json`, rebuild the bundle, and re-verify the
-   bubbletea/huh typed reconciles. Keep the existing pin rules.
-2. Adopt `logos`, `codespan` and `bubbletea.cr` for real once 1 lands: one
-   branch each, scoped `porting.json` with `target_root` at the repo root, mapped
-   statuses, expanded refs, audit green, merged baseline export committed, legacy
-   TSVs kept as provenance.
-3. Run the `v0.1.0` bundle on clean Linux and Windows hosts (the CI runners only
+1. Adopt `logos`, `codespan` and `bubbletea.cr` for real: one branch each,
+   scoped `porting.json` with `target_root` at the repo root, mapped statuses,
+   expanded refs, audit green, merged baseline export committed, legacy TSVs
+   kept as provenance.
+2. Run the `v0.1.0` bundle on clean Linux and Windows hosts (the CI runners only
    prove it structurally: bundled `lib/` with `$ORIGIN`, DLLs beside
    `porting.exe`). `ruby scripts/verify_skill_release.rb skills-v0.1.1` plus
    `ruby scripts/smoke_release.rb <asset> v0.1.0 <platform>` is the check.
-4. Re-publish the skill as `skills-v0.1.2`: the import flags, adoption guidance
+3. Re-publish the skill as `skills-v0.1.2`: the import flags, adoption guidance
    and rules template are already committed. `gh skill publish --dry-run`, then
    `gh skill publish --tag skills-v0.1.2`, then
    `ruby scripts/verify_skill_release.rb skills-v0.1.2`. `gh skill install`
    resolves the newest release tag, so every later `skills/porting-parity/`
    change needs the same republish.
-5. Fold the implementation loop from `crystal_forge`'s `porting-to-crystal` skill
+4. Fold the implementation loop from `crystal_forge`'s `porting-to-crystal` skill
    into this skill (see **Port behavior**), add **Navigate with chiasmus**, then
    retire that skill and fix references in `chiasmus/AGENTS.md`, `crig`, `huh`
    and the Forge skills. Forge `v1.14.0` already routes parity work here.
-6. Finish the vendor-bump ergonomics: a runner for `stale-completion.json`
+5. Finish the vendor-bump ergonomics: a runner for `stale-completion.json`
    (re-verify changed rows; the engine forbids downgrading `ported` with
    `update`), retire-only proposal handling, and optional config-scope update
    after migration.
-7. Makefile: `make test` rebuilds a flagless `bin/porting`; add a target that
+6. Makefile: `make test` rebuilds a flagless `bin/porting`; add a target that
    keeps a full build (or note the `make build-full` re-run) so sqlite commands
    do not fail after tests.
-8. Grammar fork bookkeeping: keep the pin, record the patch in
-   `temp/SHARD_PATCHES.md`, and revisit an upstream PR only if asked.
 
 ## 2. Confirm the working tree
 
