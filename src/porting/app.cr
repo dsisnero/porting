@@ -261,9 +261,9 @@ module Porting::App
   private def self.import_ledger(args : Array(String), output : IO) : Int32
     options = parse_options(
       args,
-      values: %w(--config --baseline --tsv --out --source-map),
-      flags: %w(--dry-run),
-      lists: [] of String,
+      values: %w(--config --baseline --tsv --out --source-map --ref-prefix),
+      flags: %w(--dry-run --expand-dir-refs),
+      lists: %w(--status-map),
     )
     config = load_config(options)
     baseline = File.expand_path(required(options, "--baseline"))
@@ -272,17 +272,50 @@ module Porting::App
     output_path = File.expand_path(output_path)
     source_map = options.values["--source-map"]?.try { |path| load_source_map(File.expand_path(path)) } ||
                  {} of String => String
-    summary = LedgerImport.run(baseline, tsv, output_path, options.flags.includes?("--dry-run"), source_map)
+    status_map = parse_status_map(options.lists["--status-map"]?)
+    summary = LedgerImport.run(
+      baseline, tsv, output_path, options.flags.includes?("--dry-run"), source_map, status_map,
+      options.values["--ref-prefix"]?, options.flags.includes?("--expand-dir-refs"), config.target_root,
+    )
     emit_result(output, "import", config, JSON.parse({
-      "baseline"       => summary.output,
-      "rows"           => summary.rows,
-      "matched"        => summary.matched,
-      "updated"        => summary.updated,
-      "unmatched"      => summary.unmatched,
-      "invalid_status" => summary.invalid_status,
-      "invalid_rows"   => summary.invalid_rows,
+      "baseline"                => summary.output,
+      "rows"                    => summary.rows,
+      "matched"                 => summary.matched,
+      "updated"                 => summary.updated,
+      "unmatched"               => summary.unmatched,
+      "unmatched_outside_scope" => summary.outside_scope,
+      "unmatched_id_drift"      => summary.id_drift,
+      "suggested_includes"      => summary.suggested_includes,
+      "status_map"              => summary.status_map,
+      "invalid_status"          => summary.invalid_status,
+      "invalid_rows"            => summary.invalid_rows,
     }.to_json))
     0
+  end
+
+  private def self.parse_status_map(entries : Array(String)?) : Hash(String, String)
+    mapping = {} of String => String
+    return mapping unless entries
+    entries.each do |entry|
+      legacy, separator, canonical = entry.partition('=')
+      legacy = legacy.strip
+      canonical = canonical.strip
+      if separator.empty? || legacy.empty? || canonical.empty?
+        raise Porting::CLI::CommandError.new(
+          "invalid_status_map", "Expected --status-map LEGACY=CANONICAL, got #{entry.inspect}", 2)
+      end
+      unless Catalog::STATUSES.includes?(canonical)
+        raise Porting::CLI::CommandError.new(
+          "invalid_status_map",
+          "Unknown status #{canonical.inspect}; use missing, in_progress, partial or ported", 2)
+      end
+      if mapping.has_key?(legacy)
+        raise Porting::CLI::CommandError.new(
+          "invalid_status_map", "Duplicate --status-map for #{legacy.inspect}", 2)
+      end
+      mapping[legacy] = canonical
+    end
+    mapping
   end
 
   private def self.worklist(args : Array(String), output : IO) : Int32
@@ -999,6 +1032,7 @@ module Porting::App
            #{program_name} export --config PATH --out FILE
            #{program_name} audit --config PATH --language LANG [options]
            #{program_name} import --config PATH --baseline FILE --tsv FILE [--out FILE] [--source-map FILE]
+                    [--status-map LEGACY=CANONICAL] [--ref-prefix PREFIX] [--expand-dir-refs]
            #{program_name} worklist --config PATH [--report FILE] [--limit N]
            #{program_name} vendor-report --config PATH --old FILE --new FILE [--limit N]
            #{program_name} vendor-diff --config PATH --language LANG [--from REF] [--to REF] [options]

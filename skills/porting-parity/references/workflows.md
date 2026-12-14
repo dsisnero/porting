@@ -61,6 +61,16 @@ and path/symbol ledgers (for example `id kind path symbol status - notes`). It
 matches on canonical ID first, then `path`/`symbol` or `file:symbol`. Statuses,
 references and notes are copied; the baseline's canonical IDs and kinds win.
 
+A legacy ledger rarely matches the current vocabulary, so `import` maps it
+instead of requiring hand edits: `--status-map LEGACY=CANONICAL` (repeatable)
+for unknown statuses, `--ref-prefix PREFIX` to make root-relative references
+resolve from `target_root`, and `--expand-dir-refs` to turn a directory
+reference into its files. The result separates `unmatched_outside_scope` (the
+ledger covers files the baseline scan did not, with `suggested_includes`) from
+`unmatched_id_drift` (same scope, different ID), and counts each `status_map`
+entry. Header detection accepts provenance comments such as `# baseline=...`
+before the column row.
+
 The importer does not validate references. Old ledgers often carry `-` or stale
 directories there, so `audit` will fail `ported` rows until refs are backfilled.
 That is intentional: imported statuses are claims, not evidence.

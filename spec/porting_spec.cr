@@ -404,6 +404,174 @@ describe "porting import documentation references" do
   end
 end
 
+describe "porting import comments and status mapping" do
+  it "finds the header after a comment preamble and maps legacy statuses" do
+    directory = File.tempname("porting-import-preamble-spec")
+    begin
+      project = File.join(directory, "project")
+      Dir.mkdir_p(File.join(project, "plans", "inventory"))
+      baseline = File.join(project, "plans", "inventory", "go_baseline.json")
+      File.write(baseline, {
+        schema_version: 1,
+        kinds:          ["function"],
+        rows:           [
+          {id:         "vendor/huh/form.go::function::NewForm",
+           subject:    {kind: "function", name: "NewForm"},
+           decision:   {recorded_status: "missing"},
+           references: [] of String},
+        ],
+      }.to_json)
+      legacy = File.join(project, "legacy.tsv")
+      File.write(legacy, <<-TSV)
+        # baseline=example@abc123 (v1.0.0)
+        # source_id\tkind\tstatus\tcrystal_refs\tnotes
+        vendor/huh/form.go::function::NewForm\tfunc\tskipped\tsrc/huh/form.cr\tnot ported upstream
+        TSV
+      config = File.join(project, "porting.json")
+      File.write(config, {version: 1, source_root: ".", target_root: "."}.to_json)
+      merged = File.join(project, "merged.json")
+
+      status, stdout, stderr = run_porting(
+        ["import", "--config", config, "--baseline", baseline, "--tsv", legacy, "--out", merged],
+      )
+      status.should eq(0)
+      stderr.should be_empty
+      result = JSON.parse(stdout)["result"]
+      result["matched"].as_i.should eq(1)
+      result["updated"].as_i.should eq(0)
+      result["invalid_status"].as_a.size.should eq(1)
+
+      status, stdout, stderr = run_porting(
+        ["import", "--config", config, "--baseline", baseline, "--tsv", legacy, "--out", merged,
+         "--status-map", "skipped=ported"],
+      )
+      status.should eq(0)
+      stderr.should be_empty
+      result = JSON.parse(stdout)["result"]
+      result["updated"].as_i.should eq(1)
+      result["status_map"].as_h["skipped->ported"].as_i.should eq(1)
+      row = JSON.parse(File.read(merged))["rows"].as_a.first
+      row["decision"]["recorded_status"].as_s.should eq("ported")
+      row["decision"]["notes"].as_s.should eq("not ported upstream")
+    ensure
+      FileUtils.rm_rf(directory)
+    end
+  end
+
+  it "rejects an unknown status mapping" do
+    directory = File.tempname("porting-import-bad-map-spec")
+    begin
+      project = File.join(directory, "project")
+      Dir.mkdir_p(project)
+      baseline = File.join(project, "baseline.json")
+      File.write(baseline, {schema_version: 1, kinds: [] of String, rows: [] of String}.to_json)
+      legacy = File.join(project, "legacy.tsv")
+      File.write(legacy, "id\tstatus\n")
+      config = File.join(project, "porting.json")
+      File.write(config, {version: 1, source_root: ".", target_root: "."}.to_json)
+
+      status, stdout, stderr = run_porting(
+        ["import", "--config", config, "--baseline", baseline, "--tsv", legacy,
+         "--status-map", "skipped=bogus"],
+      )
+      status.should eq(2)
+      stdout.should be_empty
+      JSON.parse(stderr)["error"]["code"].as_s.should eq("invalid_status_map")
+    ensure
+      FileUtils.rm_rf(directory)
+    end
+  end
+end
+
+describe "porting import reference rewriting" do
+  it "strips a reference prefix and expands directory references" do
+    directory = File.tempname("porting-import-refs-spec")
+    begin
+      project = File.join(directory, "project")
+      Dir.mkdir_p(File.join(project, "src", "foo"))
+      File.write(File.join(project, "src", "foo", "a.cr"), "module A\nend\n")
+      File.write(File.join(project, "src", "foo", "b.cr"), "module B\nend\n")
+      File.write(File.join(project, "src", "bar.cr"), "module Bar\nend\n")
+      baseline = File.join(project, "baseline.json")
+      File.write(baseline, {
+        schema_version: 1,
+        scope:          {include_paths: ["."], exclude_patterns: [] of String},
+        kinds:          ["function"],
+        rows:           [
+          {id:         "vendor/demo/lib.go::function::Run",
+           subject:    {kind: "function", name: "Run"},
+           decision:   {recorded_status: "missing"},
+           references: [] of String},
+        ],
+      }.to_json)
+      legacy = File.join(project, "legacy.tsv")
+      File.write(legacy, <<-TSV)
+        source_id\tstatus\tcrystal_refs
+        vendor/demo/lib.go::function::Run\tported\tsrc/foo, src/bar.cr
+        TSV
+      config = File.join(project, "porting.json")
+      File.write(config, {version: 1, source_root: ".", target_root: "src"}.to_json)
+      merged = File.join(project, "merged.json")
+
+      status, stdout, stderr = run_porting(
+        ["import", "--config", config, "--baseline", baseline, "--tsv", legacy, "--out", merged,
+         "--ref-prefix", "src/", "--expand-dir-refs"],
+      )
+      status.should eq(0)
+      stderr.should be_empty
+      references = JSON.parse(File.read(merged))["rows"].as_a.first["references"].as_a
+      locators = references.map { |reference| reference["locator"].as_s }
+      locators.should eq(["foo/a.cr", "foo/b.cr", "bar.cr"])
+      references.each { |reference| reference["role"].as_s.should eq("implementation") }
+    ensure
+      FileUtils.rm_rf(directory)
+    end
+  end
+
+  it "reports out-of-scope rows separately from ID drift" do
+    directory = File.tempname("porting-import-scope-spec")
+    begin
+      project = File.join(directory, "project")
+      Dir.mkdir_p(project)
+      baseline = File.join(project, "baseline.json")
+      File.write(baseline, {
+        schema_version: 1,
+        scope:          {include_paths: ["src"], exclude_patterns: [] of String},
+        kinds:          ["function"],
+        rows:           [
+          {id:         "src/a.go::function::A",
+           subject:    {kind: "function", name: "A"},
+           decision:   {recorded_status: "missing"},
+           references: [] of String},
+        ],
+      }.to_json)
+      legacy = File.join(project, "legacy.tsv")
+      File.write(legacy, <<-TSV)
+        source_id\tstatus
+        src/a.go::function::A\tported
+        src/a.go::function::Nope\tmissing
+        examples/x.go::function::X\tported
+        TSV
+      config = File.join(project, "porting.json")
+      File.write(config, {version: 1, source_root: ".", target_root: "."}.to_json)
+      merged = File.join(project, "merged.json")
+
+      status, stdout, stderr = run_porting(
+        ["import", "--config", config, "--baseline", baseline, "--tsv", legacy, "--out", merged],
+      )
+      status.should eq(0)
+      stderr.should be_empty
+      result = JSON.parse(stdout)["result"]
+      result["unmatched"].as_a.map(&.as_s).should contain("examples/x.go::function::X")
+      result["unmatched_outside_scope"].as_a.map(&.as_s).should eq(["examples/x.go::function::X"])
+      result["unmatched_id_drift"].as_a.map(&.as_s).should eq(["src/a.go::function::Nope"])
+      result["suggested_includes"].as_a.map(&.as_s).should eq(["examples"])
+    ensure
+      FileUtils.rm_rf(directory)
+    end
+  end
+end
+
 {% if flag?(:porting_native) && flag?(:porting_sqlite) %}
   if ENV["PORTING_GRAMMAR_DIR"]? || Dir.exists?(File.expand_path("../grammars", __DIR__))
     describe "porting vendor diff" do

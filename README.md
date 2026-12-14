@@ -90,6 +90,14 @@ bin/porting export --config porting.json \
   --out plans/inventory/go_baseline.json
 ```
 
+A legacy ledger rarely matches the current vocabulary exactly. `import` accepts
+`--status-map LEGACY=CANONICAL` (repeatable) for statuses the store does not
+know (`skipped`, `intentional_divergence`), `--ref-prefix PREFIX` to align
+root-relative references with `target_root`, and `--expand-dir-refs` to replace
+a directory reference with the files it contains. Its result separates
+`unmatched_outside_scope` rows from `unmatched_id_drift` and lists the
+`suggested_includes` the ledger implies.
+
 When the source root also contains vendored, example or generated trees, declare
 the curated set in the config and `audit` only requires rows for those symbols:
 

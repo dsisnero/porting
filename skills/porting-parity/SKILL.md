@@ -172,6 +172,15 @@ reviewed store migrations before adopting the new IDs.
    `.merged.json` even for an extensionless baseline. Point the initialize seed
    at the merged manifest to preserve the imported decisions.
 
+   Legacy vocabularies are mapped instead of hand-edited:
+   `--status-map LEGACY=CANONICAL` (repeatable) converts statuses the store does
+   not know (`skipped`, `intentional_divergence`), `--ref-prefix PREFIX` strips
+   a root prefix from references so they resolve from `target_root`, and
+   `--expand-dir-refs` replaces a directory reference with the files it
+   contains. The result reports `status_map` counts,
+   `unmatched_outside_scope` versus `unmatched_id_drift`, and the
+   `suggested_includes` the out-of-scope rows imply.
+
 4. Create the store once. The seed path resolves from the config directory:
 
    ```json

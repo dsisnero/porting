@@ -7,14 +7,23 @@ require "./catalog"
 # This is a one-time adoption step: the baseline supplies the canonical IDs and
 # kinds, and the TSV supplies status, references and notes. It intentionally
 # does not validate references; `audit` owns that and will surface stale paths.
+#
+# Legacy ledgers disagree with the current vocabulary in ways that used to
+# require hand editing: status names (`skipped`, `intentional_divergence`),
+# repo-root relative references, directory references, and comment preambles
+# before the header. `--status-map`, `--ref-prefix`, `--expand-dir-refs` and
+# header detection after comments cover those without touching the old file.
 module Porting::App::LedgerImport
   extend self
 
   record Summary, output : String, rows : Int32, matched : Int32, updated : Int32,
-    unmatched : Array(String), invalid_status : Array(String), invalid_rows : Array(String)
+    unmatched : Array(String), outside_scope : Array(String), id_drift : Array(String),
+    suggested_includes : Array(String), status_map : Hash(String, Int32),
+    invalid_status : Array(String), invalid_rows : Array(String)
 
   private record RowOutcome, matched : Bool = false, updated : Bool = false,
-    unmatched : String? = nil, invalid_status : String? = nil, invalid_row : String? = nil
+    unmatched : String? = nil, invalid_status : String? = nil, invalid_row : String? = nil,
+    mapped : String? = nil
 
   private record Columns, status : Int32, notes : Int32?, refs : Int32?, test_refs : Int32?,
     doc_refs : Int32?, path : Int32?, symbol : Int32?, id : Int32?, kind : Int32?, owner : Int32?
@@ -23,23 +32,43 @@ module Porting::App::LedgerImport
   private alias NameIndex = Hash(Tuple(String, String), Array(Candidate))
 
   def run(baseline_path : String, tsv_path : String, out_path : String, dry_run : Bool,
-          source_map : Hash(String, String) = {} of String => String) : Summary
+          source_map : Hash(String, String) = {} of String => String,
+          status_map : Hash(String, String) = {} of String => String,
+          ref_prefix : String? = nil,
+          expand_dir_refs : Bool = false,
+          target_root : String? = nil) : Summary
     document, rows = read_baseline(baseline_path)
     by_id, by_name = index_rows(rows)
+    includes, excludes = scope_paths(document)
 
     columns, data = parse_tsv(tsv_path)
     matched = 0
     updated = 0
     unmatched = [] of String
+    outside_scope = [] of String
+    id_drift = [] of String
+    suggested = [] of String
+    mapped_statuses = Hash(String, Int32).new(0)
     invalid_status = [] of String
     invalid_rows = [] of String
 
     data.each_with_index(1) do |fields, position|
-      outcome = import_row(fields, position, columns, by_id, by_name, source_map)
+      outcome = import_row(fields, position, columns, by_id, by_name, source_map,
+        status_map, ref_prefix, expand_dir_refs, target_root)
       matched += 1 if outcome.matched
       updated += 1 if outcome.updated
+      if mapped = outcome.mapped
+        mapped_statuses[mapped] += 1
+      end
       if value = outcome.unmatched
         unmatched << value
+        path = ledger_path(value)
+        if in_scope?(path, includes, excludes)
+          id_drift << value
+        else
+          outside_scope << value
+          suggested << suggest_include(path)
+        end
       end
       if value = outcome.invalid_status
         invalid_status << value
@@ -53,13 +82,18 @@ module Porting::App::LedgerImport
       Dir.mkdir_p(File.dirname(out_path))
       File.write(out_path, document.to_pretty_json + "\n")
     end
-    Summary.new(out_path, rows.size, matched, updated, unmatched, invalid_status, invalid_rows)
+    Summary.new(out_path, rows.size, matched, updated, unmatched, outside_scope, id_drift,
+      suggested.uniq!.sort!, mapped_statuses, invalid_status, invalid_rows)
   end
 
   private def self.import_row(fields : Array(String), position : Int32, columns : Columns,
                               by_id : Hash(String, JSON::Any),
                               by_name : NameIndex,
-                              source_map : Hash(String, String)) : RowOutcome
+                              source_map : Hash(String, String),
+                              status_map : Hash(String, String),
+                              ref_prefix : String?,
+                              expand_dir_refs : Bool,
+                              target_root : String?) : RowOutcome
     if fields.size <= columns.status
       return RowOutcome.new(invalid_row: "row #{position}: fewer columns than the status column")
     end
@@ -70,34 +104,54 @@ module Porting::App::LedgerImport
     end
 
     status = fields[columns.status].strip
-    unless Catalog::STATUSES.includes?(status)
+    mapped = status_map[status]?
+    final_status = mapped || status
+    unless Catalog::STATUSES.includes?(final_status)
       return RowOutcome.new(matched: true, invalid_status: "#{row["id"].as_s}: #{status}")
     end
 
-    decision = {} of String => String
-    decision["recorded_status"] = status
+    decision = decision_for(fields, columns, final_status)
+    references = references_for(fields, columns, row, final_status, source_map,
+      ref_prefix, expand_dir_refs, target_root)
+    row_hash = row.as_h
+    row_hash["decision"] = JSON.parse(decision.to_json)
+    row_hash["references"] = JSON.parse(references.to_json)
+    RowOutcome.new(matched: true, updated: true, mapped: mapped.try { |value| "#{status}->#{value}" })
+  end
+
+  private def self.decision_for(fields : Array(String), columns : Columns, status : String) : Hash(String, String)
+    decision = {"recorded_status" => status}
     if notes_column = columns.notes
       notes = fields[notes_column]?.try(&.strip)
       decision["notes"] = notes if notes && !notes.empty? && notes != "-"
     end
+    decision
+  end
+
+  private def self.references_for(fields : Array(String), columns : Columns, row : JSON::Any,
+                                  status : String, source_map : Hash(String, String),
+                                  ref_prefix : String?, expand_dir_refs : Bool,
+                                  target_root : String?) : Array(Hash(String, String))
     references = parse_references(fields, columns)
-    if references.empty? && status.in?("ported", "partial")
-      source_file = row["id"].as_s.split("::", 2).first
-      if target = source_map[source_file]?
-        references << {"role" => "implementation", "locator" => target, "scheme" => "path"}
-      end
+      .map { |reference| rewrite_locator(reference, ref_prefix) }
+      .flat_map { |reference| expand_reference(reference, expand_dir_refs, target_root) }
+    references.uniq!
+    return references unless references.empty? && status.in?("ported", "partial")
+    source_file = row["id"].as_s.split("::", 2).first
+    if target = source_map[source_file]?
+      references << {"role" => "implementation", "locator" => target, "scheme" => "path"}
     end
-    row_hash = row.as_h
-    row_hash["decision"] = JSON.parse(decision.to_json)
-    row_hash["references"] = JSON.parse(references.to_json)
-    RowOutcome.new(matched: true, updated: true)
+    references
   end
 
   private def self.parse_tsv(path : String) : Tuple(Columns, Array(Array(String)))
     lines = File.read(path).lines
+    # A ledger may carry provenance comments (`# baseline=...`, `# kinds=...`)
+    # before the column header, so accept the first line that names a status.
     header_position = lines.index do |line|
       stripped = line.strip
-      !stripped.empty? && !stripped.starts_with?("# kinds=")
+      next false if stripped.empty? || stripped.starts_with?("# kinds=")
+      !stripped.starts_with?('#') || stripped.lchop('#').split('\t').map(&.strip).includes?("status")
     end
     raise Porting::CLI::CommandError.new("invalid_ledger", "Ledger is empty: #{path}", 2) unless header_position
     header = lines[header_position].lchop('#').strip
@@ -137,6 +191,34 @@ module Porting::App::LedgerImport
     {document, rows}
   rescue ex : JSON::ParseException
     invalid_baseline("Malformed baseline JSON: #{ex.message}")
+  end
+
+  private def self.scope_paths(document : JSON::Any) : Tuple(Array(String), Array(String))
+    scope = document.as_h["scope"]?
+    includes = scope.try { |value| value.as_h["include_paths"]? }.try(&.as_a?)
+      .try(&.compact_map(&.as_s?)) || [] of String
+    excludes = scope.try { |value| value.as_h["exclude_patterns"]? }.try(&.as_a?)
+      .try(&.compact_map(&.as_s?)) || [] of String
+    {includes, excludes}
+  end
+
+  private def self.ledger_path(identifier : String) : String
+    identifier.split("::", 2).first
+  end
+
+  # Whether a ledger path falls under the baseline's recorded scan scope.
+  private def self.in_scope?(path : String, includes : Array(String), excludes : Array(String)) : Bool
+    return false if path.empty?
+    included = includes.empty? || includes.any? do |entry|
+      entry == "." || path == entry || path.starts_with?(entry.rchop('/') + "/")
+    end
+    return false unless included
+    excludes.none? { |pattern| path == pattern || File.match?(pattern, path) }
+  end
+
+  private def self.suggest_include(path : String) : String
+    segments = path.split('/')
+    segments.size > 1 ? segments.first : "."
   end
 
   private def self.index_rows(rows : Array(JSON::Any)) : Tuple(Hash(String, JSON::Any), NameIndex)
@@ -251,5 +333,31 @@ module Porting::App::LedgerImport
       reference = {"role" => role, "locator" => locator, "scheme" => "path"}
       references << reference unless references.includes?(reference)
     end
+  end
+
+  private def self.rewrite_locator(reference : Hash(String, String), prefix : String?) : Hash(String, String)
+    return reference if prefix.nil? || prefix.empty?
+    locator = reference["locator"]
+    rewritten = locator.starts_with?(prefix) ? locator[prefix.size..] : locator
+    rewritten = rewritten.lchop("./")
+    rewritten.empty? ? reference : reference.merge({"locator" => rewritten})
+  end
+
+  # Replace a directory reference with the files it contains, relative to the
+  # target root. Adoption ledgers often point at a directory instead of files.
+  private def self.expand_reference(reference : Hash(String, String), enabled : Bool,
+                                    target_root : String?) : Array(Hash(String, String))
+    return [reference] unless enabled && target_root
+    root = File.expand_path(target_root)
+    directory = File.expand_path(reference["locator"], root)
+    return [reference] unless Dir.exists?(directory)
+    root_prefix = root.ends_with?(File::SEPARATOR) ? root : root + File::SEPARATOR
+    expanded = Dir.glob(File.join(directory, "**", "*")).sort.compact_map do |path|
+      next unless File.file?(path)
+      relative = path.starts_with?(root_prefix) ? path[root_prefix.size..] : File.basename(path)
+      next if relative.split(File::SEPARATOR).any? { |part| part.starts_with?("._") || part == ".DS_Store" }
+      {"role" => reference["role"], "locator" => relative.gsub(File::SEPARATOR, "/"), "scheme" => "path"}
+    end
+    expanded.empty? ? [reference] : expanded
   end
 end
