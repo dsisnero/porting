@@ -152,9 +152,13 @@ bin/porting vendor-report --config porting.json \
 
 It reports `changed` (same declaration, new signature; `ported` rows first),
 `moved` (same kind and name under a new id), `retired` (declaration gone
-upstream) and `added` (new declaration outside the ledger). Apply additions and
-retirements with `refresh`/`migrate`, port changed declarations in `src/`, then
-re-verify their rows.
+upstream) and `added` (new declaration outside the ledger).
+
+`--emit-refresh DIR` writes the old/new manifests, the `workflow.refresh`
+block, the proposal, the curated scope, a `migrate-request.json` template and
+`stale-completion.json`. Rows whose upstream declaration changed keep their
+recorded status until re-verified — ordinary `update` cannot replace `ported` —
+so `stale-completion.json` is the re-verification list.
 
 `baseline`, `audit` and `reconcile --typed` need native discovery and a grammar
 bundle. Release archives include the pinned bundle under `grammars/` next to the

@@ -558,37 +558,29 @@ module Porting::App
       File.write(migrate_path, JSON.parse(request.to_json).to_pretty_json + "\n")
     end
 
-    updates_path = File.join(directory, "status-updates.jsonl")
-    File.open(updates_path, "w") do |io|
-      index = 0
-      units.each do |unit|
-        next unless unit["change"]?.try(&.as_s?) == "changed"
-        next unless unit["recorded_status"]?.try(&.as_s?).in?("ported", "partial")
-
-        index += 1
-        io.puts({
-          "version"           => 1,
-          "id"                => unit["id"],
-          "expected_revision" => revision,
-          "operation_id"      => "vendor-drift-#{index}",
-          "patch"             => {
-            "status" => "partial",
-            "notes"  => "upstream declaration changed in #{to_ref}; re-port and re-verify",
-          },
-          "dry_run" => true,
-        }.to_json)
-      end
+    stale_path = File.join(directory, "stale-completion.json")
+    stale = units.select do |unit|
+      unit["change"]?.try(&.as_s?) == "changed" &&
+        unit["recorded_status"]?.try(&.as_s?).in?("ported", "partial")
+    end.map do |unit|
+      {
+        "id"              => unit["id"],
+        "recorded_status" => unit["recorded_status"],
+        "old_signature"   => unit["old_signature"],
+        "new_signature"   => unit["new_signature"],
+      }
     end
+    File.write(stale_path, {"count" => stale.size, "rows" => stale}.to_pretty_json + "\n")
 
     JSON.parse({
-      "dir"             => directory,
-      "refresh"         => File.join(directory, "refresh.json"),
-      "proposal"        => File.join(directory, "proposal.json"),
-      "migrate"         => migrate_path,
-      "status_updates"  => updates_path,
-      "old_sha256"      => old_sha,
-      "new_sha256"      => new_sha,
-      "proposal_sha256" => proposal.sha256,
+      "dir"              => directory,
+      "refresh"          => File.join(directory, "refresh.json"),
+      "proposal"         => File.join(directory, "proposal.json"),
+      "migrate"          => migrate_path,
+      "stale_completion" => stale_path,
+      "old_sha256"       => old_sha,
+      "new_sha256"       => new_sha,
+      "proposal_sha256"  => proposal.sha256,
     }.to_json)
   end
 

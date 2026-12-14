@@ -297,6 +297,17 @@ and explained in the row notes; a dropped symbol is retired with `migrate`.
    `--out DIR` keeps both snapshots plus the report. With saved snapshots, use
    `vendor-report --old <old> --new <new>`.
 
+   Add `--emit-refresh DIR` to write the refresh artifacts: curated old/new
+   manifests, `refresh.json`, `proposal.json`, `scope.json`,
+   `migrate-request.json` and `stale-completion.json`. Then merge the
+   `workflow.refresh` block into the config, re-initialize the store with
+   `reviewed_migration` and `completion` using the emitted old manifest as the
+   seed, run `refresh`, fill the reviewer and basis in `migrate-request.json`,
+   and apply `migrate` after a dry run. Set `planning.scope` from `scope.json`,
+   export the new seed and regenerate discovery. Rows in
+   `stale-completion.json` keep `ported` (ordinary `update` cannot replace it);
+   port the change in `src/` and re-verify.
+
    `changed` rows are declarations whose signature moved; a `ported` row there
    needs the change ported and re-verified (priority 0). `moved` rows pair a
    retirement with an addition of the same kind and name (a file or module
