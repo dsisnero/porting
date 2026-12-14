@@ -116,6 +116,12 @@ shard.
   target matches) instead of failing on `property select : SelectKeyMap` in
   `src/huh/keymap.cr:14` and `:302`. Bubbletea typed reconcile also succeeds
   with the new grammar (1291 mappings, 608 target matches).
+- Adoption branches are pushed in `logos` (`e611d02`), `codespan` (`d8e773f`)
+  and `bubbletea.cr` (`3bf50f9`) on `chore/porting-adoption`. Each adds
+  `porting.json` scoped to its merged ledger, `plans/parity_rules.yml`,
+  `plans/inventory/<language>_baseline.merged.json` (331/309/1381 rows),
+  `/plans/project/` in `.gitignore`, and passes `porting audit`; the legacy TSVs
+  remain in place as provenance. No PRs are open for these branches yet.
 
 ### Reset handoff
 
@@ -123,6 +129,8 @@ The tree is clean and every change is pushed. Chiasmus PRs #2, #3 and #4 are
 merged and the shard pin is `branch: main` (`shard.lock` `52eb932`). The
 Crystal grammar pin is the fork commit `0f12df9`.
 
+- **Adoption branches** are pushed as `chore/porting-adoption` in `logos`,
+  `codespan` and `bubbletea.cr`; none has an open PR yet.
 - **Probe evidence** lives in `temp/<repo>-probe/` (logos, codespan,
   bubbletea, lipgloss, huh) and is wiped by `make clean`; the numbers and
   commands are recorded above so the probes can be recreated from
@@ -130,10 +138,9 @@ Crystal grammar pin is the fork commit `0f12df9`.
 
 ### Next up
 
-1. Adopt `logos`, `codespan` and `bubbletea.cr` for real: one branch each,
-   scoped `porting.json` with `target_root` at the repo root, mapped statuses,
-   expanded refs, audit green, merged baseline export committed, legacy TSVs
-   kept as provenance.
+1. Review and merge the `chore/porting-adoption` branches in `logos`,
+   `codespan` and `bubbletea.cr`, then commit their generated reconciliation
+   snapshots if desired (`plans/generated/parity/`).
 2. Run the `v0.1.0` bundle on clean Linux and Windows hosts (the CI runners only
    prove it structurally: bundled `lib/` with `$ORIGIN`, DLLs beside
    `porting.exe`). `ruby scripts/verify_skill_release.rb skills-v0.1.1` plus
