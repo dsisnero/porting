@@ -12,12 +12,47 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: crystal-lang/install-crystal@v1
         with:
           crystal: latest
+
+      # The pinned Chiasmus engine links the tree-sitter runtime even in a
+      # default build, so the native library must exist before `shards build`.
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libsqlite3-dev libssl-dev
+          git clone --depth 1 --branch v0.26.8 \
+            https://github.com/tree-sitter/tree-sitter.git "$RUNNER_TEMP/tree-sitter-runtime"
+          make -C "$RUNNER_TEMP/tree-sitter-runtime"
+          sudo make -C "$RUNNER_TEMP/tree-sitter-runtime" install
+          sudo ldconfig
+
+      - name: Install macOS dependencies
+        if: runner.os == 'macOS'
+        run: brew install pkg-config tree-sitter openssl
+
+      - name: Install Windows dependencies
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          vcpkg install sqlite3:x64-windows
+          git clone --depth 1 --branch v0.26.8 \
+            https://github.com/tree-sitter/tree-sitter.git /tmp/tree-sitter-lib
+          cmake -S /tmp/tree-sitter-lib -B /tmp/tree-sitter-lib/build \
+            -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF
+          cmake --build /tmp/tree-sitter-lib/build --config Release
+          cmake --install /tmp/tree-sitter-lib/build --prefix /c/tree-sitter
+          printf '%s\n' 'LIB=C:\vcpkg\installed\x64-windows\lib;C:\tree-sitter\lib' >> "$GITHUB_ENV"
+          echo 'INCLUDE=/c/tree-sitter/include' >> "$GITHUB_ENV"
+          printf '%s\n' 'C:\vcpkg\installed\x64-windows\bin' >> "$GITHUB_PATH"
+          cp /c/tree-sitter/lib/tree-sitter.lib "$(dirname "$(command -v crystal)")/../lib/"
+
       - run: ruby scripts/test_release_resolver.rb
       - run: shards install --skip-postinstall --skip-executables
       - run: crystal tool format --check src spec
@@ -28,16 +63,6 @@ jobs:
         run: |
           shards build porting -Dporting_process
           crystal spec -Dporting_process
-      - name: Install Linux backend libraries
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y pkg-config libsqlite3-dev libssl-dev
-          git clone --depth 1 --branch v0.26.8 https://github.com/tree-sitter/tree-sitter.git "$RUNNER_TEMP/tree-sitter-runtime"
-          make -C "$RUNNER_TEMP/tree-sitter-runtime"
-          sudo make -C "$RUNNER_TEMP/tree-sitter-runtime" install
-          sudo ldconfig
       - name: Install tree-sitter CLI
         if: runner.os == 'Linux'
         uses: baptiste0928/cargo-install@v3
