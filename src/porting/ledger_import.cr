@@ -366,15 +366,17 @@ module Porting::App::LedgerImport
   private def self.expand_reference(reference : Hash(String, String), enabled : Bool,
                                     target_root : String?) : Array(Hash(String, String))
     return [reference] unless enabled && target_root
-    root = File.expand_path(target_root)
-    directory = File.expand_path(reference["locator"], root)
+    root = File.expand_path(target_root).gsub("\\", "/")
+    directory = File.expand_path(reference["locator"], root).gsub("\\", "/")
     return [reference] unless Dir.exists?(directory)
-    root_prefix = root.ends_with?(File::SEPARATOR) ? root : root + File::SEPARATOR
-    expanded = Dir.glob(File.join(directory, "**", "*")).sort.compact_map do |path|
+    root_prefix = root.ends_with?("/") ? root : root + "/"
+    pattern = File.join(directory, "**", "*").gsub("\\", "/")
+    expanded = Dir.glob(pattern).sort.compact_map do |path|
       next unless File.file?(path)
-      relative = path.starts_with?(root_prefix) ? path[root_prefix.size..] : File.basename(path)
-      next if relative.split(File::SEPARATOR).any? { |part| part.starts_with?("._") || part == ".DS_Store" }
-      {"role" => reference["role"], "locator" => relative.gsub(File::SEPARATOR, "/"), "scheme" => "path"}
+      normalized = path.gsub("\\", "/")
+      relative = normalized.starts_with?(root_prefix) ? normalized[root_prefix.size..] : File.basename(normalized)
+      next if relative.split("/").any? { |part| part.starts_with?("._") || part == ".DS_Store" }
+      {"role" => reference["role"], "locator" => relative, "scheme" => "path"}
     end
     expanded.empty? ? [reference] : expanded
   end
