@@ -176,6 +176,36 @@ gh skill install dsisnero/porting porting-parity --agent opencode --scope projec
 The skill carries templates, references and the binary resolver only. All
 ledger behavior lives in the `porting` CLI.
 
+## Watching CI without polling
+
+GitHub cannot reach a laptop, so `gh webhook forward` opens a websocket to
+GitHub's webhook relay, creates a temporary webhook on the repository and
+forwards each delivery to a local URL as a normal HTTP POST. `scripts/gh_webhook.rb`
+receives those deliveries, verifies `X-Hub-Signature-256`, drops duplicate
+`X-GitHub-Delivery` ids, prints one JSON summary per event and optionally wakes
+the agent session whose CI work just finished:
+
+```bash
+gh extension install cli/gh-webhook
+export WEBHOOK_SECRET="$(openssl rand -hex 32)"
+ruby scripts/gh_webhook.rb --port 8787 --spool temp/webhooks --resume &
+gh webhook forward --repo=dsisnero/porting \
+  --events=workflow_run,release --secret="$WEBHOOK_SECRET" \
+  --url=http://127.0.0.1:8787/github
+```
+
+`--resume` reads `OPENCODE_SESSION_ID` (or `--session`) and runs
+`opencode --session <id> --prompt <summary>` for terminal `workflow_run`,
+`check_suite` and `release` events, so a finished run resumes the conversation
+instead of a blocking `gh run watch`. Without `--resume` the server only
+reports events; `--spool` keeps the full payloads under `temp/webhooks`.
+`ruby scripts/test_gh_webhook.rb` covers signature checking and the payload
+summaries.
+
+Timer-based alternatives still work when no relay is wanted: `gh run watch`
+blocks the current turn, and the harness automations can poll `gh run view` on
+an interval and send a prompt when the run finishes.
+
 ## CI
 
 `.github/workflows/ci.yml` builds and tests on Ubuntu, macOS and Windows with

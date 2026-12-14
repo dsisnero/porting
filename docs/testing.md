@@ -74,6 +74,7 @@ The full native suite needs Go, Crystal, Rust and Java grammars.
 
 ```sh
 ruby scripts/test_release_resolver.rb
+ruby scripts/test_gh_webhook.rb
 ruby scripts/verify_skill_release.rb [<tag>]
 actionlint .github/workflows/ci.yml .github/workflows/release.yml
 ```
