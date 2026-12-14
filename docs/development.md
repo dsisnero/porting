@@ -123,7 +123,29 @@ The `porting-parity` skill resolves a release with
 `skills/porting-parity/scripts/resolve.sh` (or `resolve.ps1` on Windows). The
 resolver downloads the host archive, verifies the checksum and manifest
 platform, and caches the binary under `$PORTING_CACHE_DIR` (default
-`~/.cache/porting`). Use `PORTING_VERSION=<tag>` to pin a release.
+`~/.cache/porting`). Without `PORTING_VERSION` it walks `gh api
+repos/<repo>/releases` newest first and takes the first published release that
+ships both `porting-<platform>.<ext>` and its `.sha256`, so releases without
+binary assets are skipped rather than breaking the resolver. Use
+`PORTING_VERSION=<tag>` to pin a release.
+
+Only `v*` tags start the binary release workflow. Publish the skill with a
+distinct tag (`skills-v0.1.0`) so a skill release never competes for the `v*`
+namespace and never becomes the tag the resolver has to reject:
+
+```bash
+gh skill publish --dry-run
+gh skill publish --tag skills-v0.1.0
+python3 scripts/verify_skill_release.py skills-v0.1.0
+```
+
+`verify_skill_release.py` downloads the tarball and zipball GitHub serves for
+the tag, compares every `skills/porting-parity/` file against the repository
+tree by git blob identity, runs the archived resolver fixtures from inside the
+archive, and — when a release ships the host bundle — installs that release
+through the archived resolver and checks the reported capabilities.
+`gh skill publish` creates the release through the REST API, so the tag it
+creates does not trigger the binary workflow.
 
 ## Skills
 

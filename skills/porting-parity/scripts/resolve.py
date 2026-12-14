@@ -158,6 +158,42 @@ def cache_lock(path):
         yield
 
 
+def release_assets(repo):
+    """Yield (tag, asset names) for published releases, newest first."""
+    completed = subprocess.run(
+        ["gh", "api", f"repos/{repo}/releases?per_page=100"],
+        check=True, stdout=subprocess.PIPE, text=True,
+    )
+    releases = json.loads(completed.stdout)
+    if not isinstance(releases, list):
+        raise ValueError(f"Unexpected release list for {repo}.")
+    for release in releases:
+        if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):
+            continue
+        yield release.get("tag_name"), {asset.get("name") for asset in release.get("assets") or []}
+
+
+def latest_version(repo, target):
+    """Return the newest release that ships this platform's verified bundle.
+
+    A repository can publish other releases (for example the skill archive)
+    between binary releases, so the newest release is not necessarily the one
+    that carries porting. Pick the newest release that has both the archive and
+    its checksum.
+    """
+    suffix = ".zip" if target.startswith("windows-") else ".tar.gz"
+    archive = f"porting-{target}{suffix}"
+    checked = []
+    for tag, assets in release_assets(repo):
+        if not isinstance(tag, str) or not tag:
+            continue
+        if archive in assets and f"{archive}.sha256" in assets:
+            return tag
+        checked.append(tag)
+    detail = f" Checked: {', '.join(checked)}." if checked else ""
+    raise ValueError(f"No published release of {repo} ships {archive} and {archive}.sha256.{detail}")
+
+
 def install(version, repo, target, cache_root):
     if (
         not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.+-]*", version)
@@ -217,10 +253,7 @@ def install(version, repo, target, cache_root):
 def main():
     repo = os.environ.get("PORTING_REPO") or "dsisnero/porting"
     target = platform_name()
-    version = os.environ.get("PORTING_VERSION") or subprocess.run(
-        ["gh", "release", "view", "--repo", repo, "--json", "tagName", "--jq", ".tagName"],
-        check=True, stdout=subprocess.PIPE, text=True,
-    ).stdout.strip()
+    version = os.environ.get("PORTING_VERSION") or latest_version(repo, target)
     cache_base = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
     cache_root = Path(os.environ.get("PORTING_CACHE_DIR") or cache_base / "porting")
     print(install(version, repo, target, cache_root))

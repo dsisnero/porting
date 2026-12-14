@@ -30,21 +30,44 @@ shard.
   record is `crig/plans/parity/next/v0472-repin.md`.
 - The crystal grammar is pinned to the `dsisnero/tree-sitter-crystal` fork
   (`fix/contextual-end`); no upstream PR by decision.
+- The skill publishes through `gh skill` with `skills-v*` tags. The resolver no
+  longer trusts the newest release: it walks the release list and takes the
+  first published release that ships the host archive and checksum, so a
+  skill-only release cannot break it. `scripts/verify_skill_release.py` gates
+  the archives GitHub serves for a tag.
 
 ### Next up
 
-1. Fold the implementation loop from the `crystal_forge` `porting-to-crystal`
+1. Publish and verify the skill archives. `gh skill publish --dry-run` passes
+   with no errors; publish with a `skills-v*` tag (never `v*`, which belongs to
+   the binary workflow) and run
+   `python3 scripts/verify_skill_release.py <tag>`. The verifier downloads the
+   GitHub tarball and zipball for the tag, matches every
+   `skills/porting-parity/` file by git blob identity, runs the archived
+   resolver fixtures, then resolves the host release through the archived
+   resolver. The binary step stays skipped until a release ships
+   `porting-<platform>.<ext>`.
+2. Cut the first binary release: `git tag v0.1.0`, push, and let the
+   four-platform matrix publish `porting-*` with checksums. Then re-run the
+   verifier with `PORTING_VERSION` unset so the resolver picks the newest
+   bundle-carrying release (the skill release is newer and has no binary
+   assets), and run `gh skill install dsisnero/porting porting-parity` on
+   macOS, Linux and Windows to prove the installed copy works.
+3. Re-publish the skill whenever `skills/porting-parity/` changes
+   (`skills-v0.1.1`, and so on). `gh skill install` resolves the newest release
+   tag, so an old tag keeps serving old skill content.
+4. Fold the implementation loop from the `crystal_forge` `porting-to-crystal`
    skill into this skill (see **Port behavior**), add **Navigate with
    chiasmus**, then remove that skill and fix references in `chiasmus/AGENTS.md`,
    `crig`, `huh` and the Forge skills.
-2. Finish the vendor-bump ergonomics: a runner for `stale-completion.json`
+5. Finish the vendor-bump ergonomics: a runner for `stale-completion.json`
    (re-verify changed rows; the engine forbids downgrading `ported` with
    `update`), retire-only proposal handling, and optional config-scope update
    after migration.
-3. Makefile: `make test` rebuilds a flagless `bin/porting`; add a target that
+6. Makefile: `make test` rebuilds a flagless `bin/porting`; add a target that
    keeps a full build (or note the `make build-full` re-run) so sqlite commands
    do not fail after tests.
-4. Grammar fork: keep the pin, record the patch in `temp/SHARD_PATCHES.md`, and
+7. Grammar fork: keep the pin, record the patch in `temp/SHARD_PATCHES.md`, and
    revisit an upstream PR only if asked.
 
 ## 2. Confirm the working tree

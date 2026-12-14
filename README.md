@@ -164,10 +164,10 @@ so `stale-completion.json` is the re-verification list.
 bundle. Release archives include the pinned bundle under `grammars/` next to the
 binary; set `PORTING_GRAMMAR_DIR` only for a custom bundle. The `porting-parity`
 skill documents the full workflow and ships a verified release resolver. The
-resolver requires GitHub CLI (`gh`) and Python 3.10 or later, verifies cached
-files against the manifest, and publishes fresh cache entries only after
-checksum and manifest verification:
-[skills/porting-parity](skills/porting-parity/SKILL.md).
+resolver requires GitHub CLI (`gh`) and Python 3.10 or later, takes the newest
+published release that ships the host archive, verifies cached files against
+the manifest, and publishes fresh cache entries only after checksum and
+manifest verification: [skills/porting-parity](skills/porting-parity/SKILL.md).
 
 ## Documentation
 

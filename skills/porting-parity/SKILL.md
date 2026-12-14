@@ -48,8 +48,10 @@ On Windows:
 $env:PORTING_BIN = & "$SKILL_DIR\scripts\resolve.ps1"
 ```
 
-Set `PORTING_VERSION=<tag>` to pin a release. For local development, build one
-from the porting checkout instead:
+Set `PORTING_VERSION=<tag>` to pin a release. Without it the resolver picks the
+newest published release that ships this host's archive, so releases that carry
+other artifacts (for example the skill archive) are skipped. For local
+development, build one from the porting checkout instead:
 
 ```bash
 make grammars

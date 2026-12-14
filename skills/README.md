@@ -36,6 +36,27 @@ skill in this repository. `gh skill update` picks up later revisions.
   companion skills
   route parity tasks here and request installation when this skill is missing.
 
+## Publishing and archive verification
+
+Releases are the version the resolver installs from, so publishing is gated:
+
+```bash
+gh skill publish --dry-run
+gh skill publish --tag skills-v0.1.0
+python3 scripts/verify_skill_release.py skills-v0.1.0
+```
+
+Skill tags use `skills-v*`; `v*` stays reserved for binary releases from
+`.github/workflows/release.yml`. `gh skill publish` creates its release through
+the REST API, so its tag does not trigger the binary workflow.
+
+`scripts/verify_skill_release.py` checks the archives GitHub actually serves:
+both the tarball and zipball at the tag must contain exactly the committed
+`skills/porting-parity/` files, the archived resolver fixtures must pass from
+inside the extracted archive, and the archived resolver must install the host
+release from GitHub release assets and report the expected capabilities. Pass a
+branch name instead of a tag to check a pushed branch before publishing.
+
 ## Local installation and verification
 
 Install the complete `porting-parity/` directory into the agent's local skills

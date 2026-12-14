@@ -1,6 +1,7 @@
 """Exercise release validation with local bundles on each supported host OS."""
 
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import redirect_stdout
 import hashlib
 import io
 import json
@@ -17,7 +18,7 @@ import zipfile
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "skills/porting-parity/scripts"))
-from resolve import MANIFEST, digest, install, platform_name, verify_bundle
+from resolve import MANIFEST, digest, install, latest_version, main, platform_name, verify_bundle
 
 
 class ResolverFixtures(unittest.TestCase):
@@ -35,6 +36,7 @@ class ResolverFixtures(unittest.TestCase):
         windows = target.startswith("windows-")
         binary = "porting.exe" if windows else "porting"
         self.cache_binary = self.cache / self.version / target / binary
+        self.archive = f"porting-{target}" + (".zip" if windows else ".tar.gz")
         members = {binary: b"fake-binary", "grammars/libtree-sitter-go": b"fake-grammar"}
         manifest = {
             "manifest_version": 1,
@@ -51,7 +53,7 @@ class ResolverFixtures(unittest.TestCase):
         members[MANIFEST] = json.dumps(manifest).encode()
         if extra:
             members.update(extra)
-        name = f"porting-{target}" + (".zip" if windows else ".tar.gz")
+        name = self.archive
         archive = self.downloads / name
         if windows:
             with zipfile.ZipFile(archive, "w") as bundle:
@@ -75,6 +77,57 @@ class ResolverFixtures(unittest.TestCase):
 
     def resolve(self, target):
         return install(self.version, "owner/repo", target, self.cache)
+
+    def gh(self, releases):
+        """Serve a release list for `gh api` and fixtures for `gh release download`."""
+
+        def run(command, **options):
+            if command[:2] == ["gh", "api"]:
+                self.assertEqual(command[2], "repos/owner/repo/releases?per_page=100")
+                return subprocess.CompletedProcess(command, 0, stdout=json.dumps(releases), stderr="")
+            return self.download(command, **options)
+
+        return run
+
+    def release(self, tag, bundle=True, **flags):
+        assets = []
+        if bundle:
+            assets = [{"name": self.archive}, {"name": f"{self.archive}.sha256"}]
+        return {"tag_name": tag, "draft": False, "prerelease": False, "assets": assets, **flags}
+
+    def test_selection_skips_releases_without_the_bundle(self):
+        target = "linux-x86_64"
+        self.fixture(target)
+        releases = [
+            self.release("skills-v0.9.0", bundle=False),
+            self.release("v0.3.0", bundle=False, draft=True),
+            self.release("v0.2.0", prerelease=True),
+            self.release("v0.1.0"),
+        ]
+        with patch("resolve.subprocess.run", side_effect=self.gh(releases)):
+            self.assertEqual(latest_version("owner/repo", target), "v0.1.0")
+
+        releases[3] = self.release("v0.1.0", bundle=False)
+        releases[3]["assets"] = [{"name": self.archive}]
+        with patch("resolve.subprocess.run", side_effect=self.gh(releases)):
+            with self.assertRaisesRegex(ValueError, "No published release"):
+                latest_version("owner/repo", target)
+
+        with patch("resolve.subprocess.run", side_effect=self.gh([])):
+            with self.assertRaisesRegex(ValueError, "No published release"):
+                latest_version("owner/repo", target)
+
+    def test_main_resolves_through_gh_api(self):
+        target = platform_name()
+        self.fixture(target)
+        releases = [self.release("skills-v0.9.0", bundle=False), self.release(self.version)]
+        output = io.StringIO()
+        with patch.dict(os.environ, {"PORTING_CACHE_DIR": str(self.cache), "PORTING_REPO": "owner/repo"}):
+            os.environ.pop("PORTING_VERSION", None)
+            with patch("resolve.subprocess.run", side_effect=self.gh(releases)):
+                with redirect_stdout(output):
+                    main()
+        self.assertEqual(output.getvalue().splitlines(), [str(self.cache_binary.resolve())])
 
     def test_missing_then_verified_cache_reuse_and_repair(self):
         for target in ("linux-x86_64", "windows-x86_64"):
