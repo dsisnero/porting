@@ -480,13 +480,25 @@ module Porting::App
     end
   end
 
+  # A migrated store carries its active refresh manifest fingerprint. Refresh
+  # manifests must not supply it, so strip it before comparing.
+  private def self.refresh_source_document(document : JSON::Any) : JSON::Any
+    fields = document.as_h.dup
+    if baseline = fields["baseline"]?.try(&.as_h?)
+      baseline = baseline.dup
+      baseline.delete("refresh_manifest_sha256")
+      fields["baseline"] = JSON.parse(baseline.to_json)
+    end
+    JSON.parse(fields.to_json)
+  end
+
   private def self.emit_refresh(directory : String, config : Porting::CLI::Configuration, config_path : String,
                                 to_ref : String, language : String, includes : Array(String),
                                 excludes : Array(String), grammar : String, include_tests : Bool,
                                 include_added : Bool, report : JSON::Any, document : JSON::Any,
                                 revision : JSON::Any) : JSON::Any
     Dir.mkdir_p(directory)
-    old_document = JSON.parse(document.to_json)
+    old_document = refresh_source_document(document)
     # The manifest must carry every kind the ledger tracks (tests included),
     # otherwise refresh retires them; `--include-tests` only filters additions.
     new_baseline = git_ref_baseline(config, to_ref, language, includes, excludes, grammar, true)
@@ -527,12 +539,13 @@ module Porting::App
       {"proposal_sha256" => proposal.sha256, "proposal" => JSON.parse(proposal.to_json)}.to_json + "\n")
 
     migrate_path = nil
-    unless moves.empty?
-      mappings = moves.to_a.sort_by(&.[0]).map { |old_id, new_id| {"old_id" => old_id, "new_id" => new_id} }
+    pairs = proposal.correspondences.reject(&.ambiguous?).map { |pair| {pair.old_id, pair.new_id} }
+    unless pairs.empty?
+      mappings = pairs.sort_by(&.[0]).map { |old_id, new_id| {"old_id" => old_id, "new_id" => new_id} }
       request = {
         "version"           => 1,
-        "old_id"            => moves.first_key,
-        "new_id"            => moves.first_value,
+        "old_id"            => pairs.first[0],
+        "new_id"            => pairs.first[1],
         "proposal_sha256"   => proposal.sha256,
         "reviewer"          => "",
         "basis"             => "",
