@@ -16,6 +16,37 @@ upstream tree and no parity ledger, so there is no `plans/parity.md` to read
 and no inventory gate to run. Porting behavior lives in the pinned Chiasmus
 shard.
 
+## Where we are (2026-12-14)
+
+- Chiasmus is pinned to **main** (`branch: main`; `shard.lock` resolves the
+  current main commit). The porting engine, typed extraction, CLI/package and
+  the TS/JS, Crystal-record, Rust-alias and Crystal-grammar fixes are merged
+  there; PRs #2 and #3 are merged.
+- `vendor-report`, `vendor-diff` (git refs in temporary worktrees) and
+  `--emit-refresh` (curated manifests, proposal, migrate template, stale
+  completions) are implemented and covered by specs.
+- crig adopted v0.47.2 through this workflow: 3,517 ledger rows, audit green,
+  106 upstream signature changes queued for the next port batch. Its plan
+  record is `crig/plans/parity/next/v0472-repin.md`.
+- The crystal grammar is pinned to the `dsisnero/tree-sitter-crystal` fork
+  (`fix/contextual-end`); no upstream PR by decision.
+
+### Next up
+
+1. Fold the implementation loop from the `crystal_forge` `porting-to-crystal`
+   skill into this skill (see **Port behavior**), add **Navigate with
+   chiasmus**, then remove that skill and fix references in `chiasmus/AGENTS.md`,
+   `crig`, `huh` and the Forge skills.
+2. Finish the vendor-bump ergonomics: a runner for `stale-completion.json`
+   (re-verify changed rows; the engine forbids downgrading `ported` with
+   `update`), retire-only proposal handling, and optional config-scope update
+   after migration.
+3. Makefile: `make test` rebuilds a flagless `bin/porting`; add a target that
+   keeps a full build (or note the `make build-full` re-run) so sqlite commands
+   do not fail after tests.
+4. Grammar fork: keep the pin, record the patch in `temp/SHARD_PATCHES.md`, and
+   revisit an upstream PR only if asked.
+
 ## 2. Confirm the working tree
 
 ```bash
@@ -46,8 +77,9 @@ grep -A3 '^  chiasmus:' shard.yml
 git -C ../chiasmus.cr rev-parse HEAD 2>/dev/null || true
 ```
 
-`shard.lock` records the commit that `lib/chiasmus` was installed from. If it
-differs from `shard.yml`, run `make install` before trusting the baseline.
+`shard.lock` records the commit that `lib/chiasmus` was installed from; with
+`branch: main` it records the main commit. If `lib/chiasmus` looks stale, run
+`shards update chiasmus` before trusting the baseline.
 
 ## Verification hardening
 

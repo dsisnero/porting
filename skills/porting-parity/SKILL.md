@@ -276,6 +276,56 @@ Do not edit the exported manifest to change status, and do not weaken a check to
 make a row pass. A deliberate behavioral difference is completed with evidence
 and explained in the row notes; a dropped symbol is retired with `migrate`.
 
+## Navigate with chiasmus
+
+Use the chiasmus tools before grep or whole-file reads; they keep context small
+and resolve symbol boundaries.
+
+- `chiasmus_search` — semantic search by intent; scope with `directory` plus
+  `include` globs on large repos.
+- `chiasmus_read_symbol` — read one function/type; pass `qualified_name` when
+  the short name is ambiguous.
+- `chiasmus_map` — compact file/symbol overview before editing an area.
+- `chiasmus_graph` — callers, callees, impact, dead code.
+
+Crystal records and Rust type aliases index after the current fixes, so
+`read_symbol` resolves them. Use these to find the worklist, reconciliation and
+field code in this repo as well as the ported `src/`.
+
+## Port behavior
+
+Upstream behavior is the contract; Crystal idiom is expression, not a change in
+semantics.
+
+1. **Resume from the plan.** Read the repo entrypoint and its parity plan's
+   **Where we are** block. Do not re-derive state from git or chat.
+2. **Lock the source of truth.** Record the upstream revision; treat upstream
+   tests and fixtures as normative; read the nearest upstream tests before
+   editing. For large or subtle vendor code, ask DeepWiki about the real
+   upstream repo (`owner/repo`), then verify the answer against the checked-in
+   vendor files.
+3. **Translate behavior, not style.** Preserve parameter order, edge cases and
+   invalid-input behavior; use explicit numeric widths where signedness or range
+   matters; use `Bytes` for binary data; keep boundary semantics.
+4. **Port tests early.** Upstream tests are first-class work. Without one, write
+   a characterization spec from observable behavior and mark it inferred. Never
+   weaken assertions or edit fixtures to fit the current Crystal code; test the
+   user-visible unit when upstream helpers were inlined.
+5. **Small red-green cycles.** Port the next failing parity case, make the
+   smallest change that turns it green, run focused checks, repeat until the
+   whole feature is done — not just helper-sized progress.
+6. **Verify continuously.** `crystal tool format --check src spec`,
+   `ameba src spec`, focused `crystal spec`, then the full gates before closing.
+
+A feature is done when the surface is implemented, upstream or characterization
+tests exist and pass, target gates pass, fixtures match upstream, the plan's
+**Where we are** block and ledger are updated, divergences are documented, and
+the change is one atomic commit.
+
+Common failure modes: changing behavior for idiom, wrong numeric width or
+signedness, `String` for binary data, porting without parity tests, and omitting
+the upstream revision.
+
 ## Vendor baseline changes
 
 1. Keep the current export as `plans/inventory/<language>_baseline.prev.json`
