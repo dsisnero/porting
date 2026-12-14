@@ -22,8 +22,8 @@
     },
     "crystal": {
       "source": "tree-sitter-crystal",
-      "repo": "https://github.com/crystal-lang-tools/tree-sitter-crystal.git",
-      "commit": "50ca9e6fcfb16a2cbcad59203cfd8ad650e25c49",
+      "repo": "https://github.com/dsisnero/tree-sitter-crystal.git",
+      "commit": "b8f219cf2b558c90ae77de834c46bbcde68abccd",
       "subdir": ""
     },
     "ruby": {
