@@ -102,8 +102,8 @@ shard.
   on `branch: main` and `shard.lock` records `52eb932`. Verified against the
   probes after the repin: logos discovery failure details list the two fixture
   files instead of 622 items and import matching is 187 of 269 IDs;
-  bubbletea typed diagnostics name lines 662 and 224; `initialize` creates a
-  nested store path.
+  before the grammar pin, bubbletea syntax-error diagnostics named lines 662
+  and 224; `initialize` creates a nested store path.
 - `../lipgloss` and `../huh.cr` were probed with the new pin. lipgloss imports
   727 of 731 rows (4 consts in `examples/layout` are stale) with `skipped` and
   `intentional_divergence` mapped, its audit is green (895 rows, 0 errors) once
