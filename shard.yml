@@ -11,10 +11,7 @@ targets:
 dependencies:
   chiasmus:
     github: dsisnero/chiasmus.cr
-    # Temporary until the TypeScript/JavaScript, Crystal record and Rust
-    # type-alias fixes merge. Branches: fix/ts-test-provider-query,
-    # fix/crystal-record-defines, fix/rust-type-aliases
-    commit: 7a3ac3e3a9a90549ba9e3f0e56130bdb4a3bb698
+    branch: main
 
 crystal: '>= 1.22.3'
 license: MIT
