@@ -13,6 +13,7 @@ require "./ledger_import"
 require "./vendor_report"
 require "./vendor_refresh"
 require "./worklist"
+require "./plan_doc"
 
 # App-level CLI for the parity workflow. It delegates every engine command to
 # the shard's CLI and adds only the commands that turn engine output into a
@@ -72,6 +73,8 @@ module Porting::App
       vendor_report(args.skip(1), output)
     when "vendor-diff"
       vendor_diff(args.skip(1), output)
+    when "plan-doc"
+      plan_document(args.skip(1), output)
     when "reconcile"
       if args.includes?("--typed")
         typed_reconcile(args.skip(1), output)
@@ -127,6 +130,7 @@ module Porting::App
     commands << "worklist"
     commands << "vendor-report"
     commands << "vendor-diff" if native && sqlite
+    commands << "plan-doc" if sqlite
     commands.uniq!
     commands.sort!
     result["commands"] = JSON.parse(commands.to_json)
@@ -978,6 +982,238 @@ module Porting::App
     result
   end
 
+  private def self.plan_document(args : Array(String), output : IO) : Int32
+    {% unless flag?(:porting_sqlite) %}
+      raise Porting::CLI::CommandError.new("capability_unavailable", "plan-doc requires -Dporting_sqlite", 3)
+    {% else %}
+      options = parse_options(
+        args,
+        values: %w(--config --request --out --file --export --seed --link-id --language),
+        flags: %w(--init --check),
+        lists: [] of String,
+      )
+      config_path = File.expand_path(required(options, "--config"))
+      config = Porting::CLI::Configuration.load(config_path)
+      actions = [] of Symbol
+      actions << :request unless options.values["--request"]?.nil?
+      actions << :init if options.flags.includes?("--init")
+      actions << :seed unless options.values["--seed"]?.nil?
+      actions << :render unless options.values["--out"]?.nil?
+      actions << :check if options.flags.includes?("--check")
+      actions << :export unless options.values["--export"]?.nil?
+      actions << :link unless options.values["--link-id"]?.nil?
+      if actions.size > 1
+        raise Porting::CLI::CommandError.new("usage_error", "Choose one plan-doc action", 2)
+      end
+      action = actions.first?
+      store = open_plan_store(config)
+      result = case action
+               when :request
+                 apply_plan_request(store, File.expand_path(required(options, "--request")))
+               when :init
+                 plan_json(store.plan_init.receive.value!)
+               when :seed
+                 seed_path = File.expand_path(required(options, "--seed"))
+                 plan_json(store.plan_seed(File.read(seed_path)).receive.value!)
+               when :render
+                 render_plan(store, config, config_path, File.expand_path(required(options, "--out")),
+                   options.values["--language"]?, write: true)
+               when :check
+                 file = File.expand_path(options.values["--file"]? ||
+                                         File.join(File.dirname(config_path), "plans", "parity.md"))
+                 check_plan(store, config, config_path, file, options.values["--language"]?)
+               when :export
+                 export_plan(store, File.expand_path(required(options, "--export")))
+               when :link
+                 link_plan(store, config, config_path, required(options, "--link-id"),
+                   options.values["--file"]?, options.values["--language"]?)
+               else
+                 plan_json(store.plan_read.receive.value!)
+               end
+      emit_result(output, "plan-doc", config, result)
+      0
+    {% end %}
+  end
+
+  {% if flag?(:porting_sqlite) %}
+    private def self.open_plan_store(config : Porting::CLI::Configuration) : Porting::SQLiteStore
+      selection = config.inventory
+      unless selection && selection.format == "sqlite"
+        raise Porting::CLI::CommandError.new("invalid_configuration",
+          "plan-doc requires a sqlite inventory store", 2)
+      end
+      Porting::SQLiteStore.open(selection.path).receive.value!
+    end
+
+    private def self.plan_json(state : Porting::PlanDocument::State) : JSON::Any
+      JSON.parse(state.to_json)
+    end
+
+    private def self.apply_plan_request(store : Porting::SQLiteStore, path : String) : JSON::Any
+      decoded = Porting::PlanDocument::Request.decode(File.read(path))
+      if failure = decoded.failure?
+        raise Porting::CLI::CommandError.new("invalid_plan_request", failure.message, 2)
+      end
+      request = decoded.value!
+      if request.dry_run?
+        changeset = store.plan_dry_run(request).receive.value!
+        plan = store.plan_read.receive.value!
+        JSON.parse({dry_run: true, plan: JSON.parse(plan.to_json), changeset: changeset}.to_json)
+      else
+        receipt = store.plan_update(request).receive.value!
+        plan = store.plan_read.receive.value!
+        JSON.parse({dry_run: false, plan: JSON.parse(plan.to_json), receipt: receipt}.to_json)
+      end
+    end
+
+    private def self.plan_language(config : Porting::CLI::Configuration, explicit : String?) : String
+      return explicit unless explicit.nil? || explicit.blank?
+      workflow = config.workflow
+      planning = workflow.try(&.["planning"]?)
+      reconciliation = planning.try(&.["reconciliation"]?)
+      rules_path = reconciliation.try(&.["rules"]?).try(&.as_s?)
+      if rules_path
+        path = config.resolve(rules_path)
+        if File.file?(path)
+          language = Porting::Rules::RuleSet.load(path).source_language
+          return language unless language.blank?
+        end
+      end
+      raise Porting::CLI::CommandError.new("invalid_configuration",
+        "plan-doc requires --language or workflow.planning.reconciliation.rules", 2)
+    end
+
+    private def self.plan_paths(config_path : String, config : Porting::CLI::Configuration, plan_file : String,
+                                language : String) : {String, String, String, String, String}
+      base = File.dirname(config_path)
+      rows_path = File.join(base, "plans", "generated", "parity", language, "rows.md")
+      baseline_path = File.join(base, "plans", "inventory", "#{language}_baseline.json")
+      report_path = default_report_path(config, config_path) ||
+                    File.join(base, "plans", "generated", "parity", language, "report.json")
+      plan_dir = File.dirname(File.expand_path(plan_file))
+      {rows_path, relative_plan_link(rows_path, plan_dir),
+       relative_plan_link(baseline_path, plan_dir), relative_plan_link(File.expand_path(report_path), plan_dir), ""}
+    end
+
+    private def self.relative_plan_link(path : String, base : String) : String
+      Path[File.expand_path(path)].relative_to(Path[File.expand_path(base)]).to_s.gsub('\\', '/')
+    rescue
+      File.expand_path(path).gsub('\\', '/')
+    end
+
+    private def self.rendered_plan(store : Porting::SQLiteStore, config : Porting::CLI::Configuration,
+                                   config_path : String, plan_file : String, language : String?) : {Porting::PlanDocument::State, Porting::App::PlanDoc::Rendered}
+      state = store.plan_read.receive.value!
+      snapshot = Porting::CLI::InventoryRead.snapshot(config)
+      lang = plan_language(config, language)
+      rows_path, rows_link, baseline_link, report_link, _ = plan_paths(config_path, config, plan_file, lang)
+      rendered = Porting::App::PlanDoc.render(state, snapshot.inventory,
+        rows_link: rows_link, baseline_link: baseline_link, report_link: report_link)
+      {state, rendered}
+    end
+
+    private def self.plan_budget!(markdown : String) : Nil
+      lines = markdown.count('\n')
+      bytes = markdown.bytesize
+      if lines > Porting::PlanDocument::MAX_LINES || bytes > Porting::PlanDocument::MAX_BYTES
+        raise Porting::CLI::CommandError.new("plan_budget_exceeded",
+          "Rendered plan exceeds #{Porting::PlanDocument::MAX_LINES} lines / #{Porting::PlanDocument::MAX_BYTES} bytes", 1)
+      end
+    end
+
+    private def self.write_plan_file(path : String, content : String) : Nil
+      Dir.mkdir_p(File.dirname(path))
+      temporary = File.tempname(".porting-write", ".tmp", dir: File.dirname(path))
+      begin
+        File.write(temporary, content)
+        File.rename(temporary, path)
+      ensure
+        File.delete(temporary) if File.exists?(temporary)
+      end
+    end
+
+    private def self.render_plan(store : Porting::SQLiteStore, config : Porting::CLI::Configuration,
+                                 config_path : String, plan_file : String, language : String?,
+                                 *, write : Bool) : JSON::Any
+      state, rendered = rendered_plan(store, config, config_path, plan_file, language)
+      plan_budget!(rendered.markdown)
+      lang = plan_language(config, language)
+      rows_path = File.join(File.dirname(config_path), "plans", "generated", "parity", lang, "rows.md")
+      if write
+        write_plan_file(plan_file, rendered.markdown)
+        write_plan_file(rows_path, rendered.rows_markdown)
+      end
+      JSON.parse({
+        "path"       => plan_file,
+        "rows_index" => rows_path,
+        "rows"       => rendered.rows_markdown.count('\n'),
+        "lines"      => rendered.markdown.count('\n'),
+        "bytes"      => rendered.markdown.bytesize,
+        "revision"   => state.revision.number,
+      }.to_json)
+    end
+
+    private def self.check_plan(store : Porting::SQLiteStore, config : Porting::CLI::Configuration,
+                                config_path : String, file : String, language : String?) : JSON::Any
+      state, rendered = rendered_plan(store, config, config_path, file, language)
+      plan_budget!(rendered.markdown)
+      unless File.file?(file)
+        raise Porting::CLI::CommandError.new("plan_stale", "Plan file is missing: #{file}", 1)
+      end
+      unless File.read(file) == rendered.markdown
+        raise Porting::CLI::CommandError.new("plan_stale", "Plan file is out of date; run plan-doc --out", 1)
+      end
+      lang = plan_language(config, language)
+      rows_path = File.join(File.dirname(config_path), "plans", "generated", "parity", lang, "rows.md")
+      unless File.file?(rows_path)
+        raise Porting::CLI::CommandError.new("plan_stale", "Row index is missing: #{rows_path}", 1)
+      end
+      unless File.read(rows_path) == rendered.rows_markdown
+        raise Porting::CLI::CommandError.new("plan_stale", "Row index is out of date; run plan-doc --out", 1)
+      end
+      JSON.parse({
+        "ok"         => true,
+        "path"       => file,
+        "rows_index" => rows_path,
+        "lines"      => rendered.markdown.count('\n'),
+        "bytes"      => rendered.markdown.bytesize,
+        "revision"   => state.revision.number,
+      }.to_json)
+    end
+
+    private def self.export_plan(store : Porting::SQLiteStore, path : String) : JSON::Any
+      state = store.plan_read.receive.value!
+      export = Porting::PlanDocument::Export.new(state.revision.number, state.focus, state.items)
+      content = JSON.parse(export.to_json).to_pretty_json + "\n"
+      write_plan_file(path, content)
+      JSON.parse({
+        "path"     => path,
+        "revision" => state.revision.number,
+        "items"    => state.items.size,
+      }.to_json)
+    end
+
+    private def self.link_plan(store : Porting::SQLiteStore, config : Porting::CLI::Configuration,
+                               config_path : String, row_id : String, file : String?,
+                               language : String?) : JSON::Any
+      snapshot = Porting::CLI::InventoryRead.snapshot(config)
+      row = snapshot.inventory.row?(row_id) ||
+            raise Porting::CLI::CommandError.new("missing_id", "Unknown exact inventory ID #{row_id.inspect}", 1)
+      lang = plan_language(config, language)
+      plan_file = File.expand_path(file || File.join(File.dirname(config_path), "plans", "parity.md"))
+      rows_path = File.join(File.dirname(config_path), "plans", "generated", "parity", lang, "rows.md")
+      rows_link = relative_plan_link(rows_path, File.dirname(plan_file))
+      anchor = Porting::App::PlanDoc.anchor(row.id)
+      markdown = "[#{row.id}](<#{rows_link}##{anchor}>)"
+      JSON.parse({
+        "row_id"   => row.id,
+        "anchor"   => anchor,
+        "path"     => rows_path,
+        "markdown" => markdown,
+      }.to_json)
+    end
+  {% end %}
+
   private def self.load_config(options : Options) : Porting::CLI::Configuration
     Porting::CLI::Configuration.load(File.expand_path(required(options, "--config")))
   end
@@ -1038,10 +1274,12 @@ module Porting::App
            #{program_name} vendor-report --config PATH --old FILE --new FILE [--limit N]
            #{program_name} vendor-diff --config PATH --language LANG [--from REF] [--to REF] [options]
            #{program_name} reconcile --typed --config PATH --source-language LANG [options]
+           #{program_name} plan-doc --config PATH [--request FILE | --init | --seed FILE | --out FILE |
+                    --file FILE --check | --export FILE | --link-id ID] [options]
 
-    Commands: baseline, audit, export, import, worklist, vendor-report, vendor-diff, discover, typed,
-              inventory, initialize, verify, check, update, complete, refresh, migrate,
-              reconcile, plan
+    Commands: baseline, audit, export, import, worklist, vendor-report, vendor-diff, plan-doc,
+              discover, typed, inventory, initialize, verify, check, update, complete, refresh,
+              migrate, reconcile, plan
     TEXT
   end
 end

@@ -77,6 +77,12 @@ shard.
   and `shard.yml`/`shard.lock` still record `52eb932`; push and pin it before
   relying on those reconciliation results from a fresh install. The app now
   maps Crystal `enum_member` declarations to the canonical `constant` kind.
+- `porting plan-doc` manages the additive SQLite parity-plan overlay
+  (`plan_state`, `plan_items`, `plan_operations`) without touching ledger rows,
+  project revisions or row receipts. It renders the minimal generated
+  `plans/parity.md` and row index, checks freshness/budget, exports/seeds
+  `plans/generated/parity/plan.json`, and links row IDs; the store support is
+  local Chiasmus commit `5906514`, which also awaits pushing and pinning.
 - `crystal_forge` `v1.14.0` retires its `cross-language-crystal-parity` skill;
   `porting-to-crystal`, `initialize-crystal-porting-project` and
   `crystal-forge-setup-project` route parity work here and document

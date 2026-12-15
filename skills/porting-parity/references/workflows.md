@@ -91,6 +91,48 @@ discovery or typed extraction fails the command; repair the scan before using
 its outputs. Failed reconciliation preserves the original config and generated
 files.
 
+## Plan document
+
+`plan-doc` maintains a small SQLite plan overlay (`plan_state`, `plan_items`,
+`plan_operations`) without changing `project.revision` or any ledger row. The
+plan stores only `focus` and an ordered `next` queue; row facts stay in the
+ledger and are rendered on demand into `plans/parity.md` plus a generated row
+index under `plans/generated/parity/<language>/rows.md`.
+
+```bash
+"$PORTING_BIN" plan-doc --config porting.json --init
+"$PORTING_BIN" plan-doc --config porting.json --request temp/plan.json
+"$PORTING_BIN" plan-doc --config porting.json --out plans/parity.md
+"$PORTING_BIN" plan-doc --config porting.json --file plans/parity.md --check
+"$PORTING_BIN" plan-doc --config porting.json --export plans/generated/parity/plan.json
+"$PORTING_BIN" plan-doc --config porting.json --seed plans/generated/parity/plan.json
+"$PORTING_BIN" plan-doc --config porting.json --link-id '<row-id>'
+```
+
+The mutation request uses the same revision/idempotency shape as `update`:
+
+```json
+{
+  "version": 1,
+  "operation_id": "plan-1",
+  "expected_revision": {"project_id": "<from plan-doc>", "number": 0},
+  "dry_run": false,
+  "patch": {
+    "focus": "Finish the current parity gaps",
+    "add": [{"row_id": "<row-id>", "text": "optional short action"}],
+    "update": [{"id": "item-1", "text": "changed"}],
+    "remove": ["item-2"],
+    "order": ["item-1"]
+  }
+}
+```
+
+Plan patch fields are closed: unknown fields fail, row IDs must be active exact
+or reviewed-alias IDs, and duplicate row references are rejected. `--check`
+fails when the checked-in Markdown or row index is stale, a row reference is
+missing, or the rendered plan exceeds the 200-line/16 KB budget. Row status and
+notes changes continue to use `update`/`complete`, never `plan-doc`.
+
 ## Ordinary changes
 
 `update` accepts only `missing`, `in_progress` and `partial`, plus `notes` and

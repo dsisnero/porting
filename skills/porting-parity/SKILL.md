@@ -229,6 +229,19 @@ reviewed store migrations before adopting the new IDs.
    "$PORTING_BIN" plan --config porting.json
    ```
 
+   `plans/parity.md` is generated from a small SQLite plan overlay holding only
+   the current focus and ordered next queue. Ledger status, notes, references
+   and evidence stay in the ledger; do not duplicate them in the plan.
+
+   ```bash
+   "$PORTING_BIN" plan-doc --config porting.json --init
+   "$PORTING_BIN" plan-doc --config porting.json --request temp/plan.json
+   "$PORTING_BIN" plan-doc --config porting.json --out plans/parity.md
+   "$PORTING_BIN" plan-doc --config porting.json --file plans/parity.md --check
+   "$PORTING_BIN" plan-doc --config porting.json --export plans/generated/parity/plan.json
+   "$PORTING_BIN" plan-doc --config porting.json --link-id '<row-id>'
+   ```
+
 7. Ignore the store and commit the export:
 
    ```gitignore

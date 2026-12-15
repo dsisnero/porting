@@ -90,6 +90,16 @@ bin/porting export --config porting.json \
   --out plans/inventory/go_baseline.json
 ```
 
+`plans/parity.md` can be generated from the SQLite plan overlay so only the
+focus and ordered next queue are maintained, never duplicated row facts:
+
+```sh
+bin/porting plan-doc --config porting.json --init
+bin/porting plan-doc --config porting.json --request temp/plan.json
+bin/porting plan-doc --config porting.json --out plans/parity.md
+bin/porting plan-doc --config porting.json --file plans/parity.md --check
+```
+
 A legacy ledger rarely matches the current vocabulary exactly. `import` accepts
 `--status-map LEGACY=CANONICAL` (repeatable) for statuses the store does not
 know (`skipped`, `intentional_divergence`), `--ref-prefix PREFIX` to align
