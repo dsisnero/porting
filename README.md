@@ -90,11 +90,17 @@ bin/porting export --config porting.json \
   --out plans/inventory/go_baseline.json
 ```
 
+Canonical statuses are `missing`, `in_progress`, `partial`, `ported`,
+`skipped` and `intentional_divergence`. `skipped` requires nonblank notes;
+`intentional_divergence` requires nonblank notes plus a `documentation`
+reference. Both are terminal non-work states: `worklist` and `plan` omit them.
+`update` can assign the non-work statuses from an ordinary state.
+
 A legacy ledger rarely matches the current vocabulary exactly. `import` accepts
-`--status-map LEGACY=CANONICAL` (repeatable) for statuses the store does not
-know (`skipped`, `intentional_divergence`), `--ref-prefix PREFIX` to align
-root-relative references with `target_root`, and `--expand-dir-refs` to replace
-a directory reference with the files it contains. A reference written as a
+`--status-map LEGACY=CANONICAL` (repeatable) for legacy status names the store
+does not know, `--ref-prefix PREFIX` to align root-relative references with
+`target_root`, and `--expand-dir-refs` to replace a directory reference with
+the files it contains. A reference written as a
 declaration ID (`src/style.cr::method::Style.x`) is split into a `path`
 implementation reference plus a `symbol` target-symbol reference, so audit
 validates the file and the exact declaration is preserved. Its result separates

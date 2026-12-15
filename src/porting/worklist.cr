@@ -92,6 +92,8 @@ module Porting::App::Worklist
   end
 
   private def self.priority_for(status : String, state : String?, include_ported : Bool) : Tuple(Int32, Array(String))?
+    return nil if state && Catalog::NON_WORK_STATUSES.includes?(state)
+
     case status
     when "unmapped_source" then unmapped_priority(state)
     when "ambiguous"       then ambiguous_priority(state)

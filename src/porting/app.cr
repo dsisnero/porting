@@ -307,7 +307,7 @@ module Porting::App
       unless Catalog::STATUSES.includes?(canonical)
         raise Porting::CLI::CommandError.new(
           "invalid_status_map",
-          "Unknown status #{canonical.inspect}; use missing, in_progress, partial or ported", 2)
+          "Unknown status #{canonical.inspect}; use missing, in_progress, partial, ported, skipped or intentional_divergence", 2)
       end
       if mapping.has_key?(legacy)
         raise Porting::CLI::CommandError.new(

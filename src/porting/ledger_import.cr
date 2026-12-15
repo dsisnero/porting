@@ -9,10 +9,10 @@ require "./catalog"
 # does not validate references; `audit` owns that and will surface stale paths.
 #
 # Legacy ledgers disagree with the current vocabulary in ways that used to
-# require hand editing: status names (`skipped`, `intentional_divergence`),
-# repo-root relative references, directory references, and comment preambles
-# before the header. `--status-map`, `--ref-prefix`, `--expand-dir-refs` and
-# header detection after comments cover those without touching the old file.
+# require hand editing: unknown legacy status names, repo-root relative
+# references, directory references, and comment preambles before the header.
+# `--status-map`, `--ref-prefix`, `--expand-dir-refs` and header detection
+# after comments cover those without touching the old file.
 module Porting::App::LedgerImport
   extend self
 

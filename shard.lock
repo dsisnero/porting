@@ -22,7 +22,7 @@ shards:
 
   chiasmus:
     git: https://github.com/dsisnero/chiasmus.cr.git
-    version: 0.3.6+git.commit.52eb932b868ebcc123aab1dcb330fe7f5265d074
+    version: 0.3.6+git.commit.d9d72961b660f6b1564a9426f407e3024e428c6c
 
   clip:
     git: https://github.com/erdnaxeli/clip.git

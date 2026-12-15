@@ -87,6 +87,7 @@ module Porting::App::Audit
     errors << "duplicate source_id: #{id}" unless ids.add?(id)
     validate_subject(id, row, kinds, errors)
     status = validate_status(id, row, errors)
+    validate_disposition(id, row, status, errors)
     validate_references(id, row, status, target_root, errors)
   end
 
@@ -109,6 +110,24 @@ module Porting::App::Audit
     status = decision.try { |value| value["recorded_status"]? }.try(&.as_s?)
     errors << "#{id}: invalid status #{status.inspect}" unless status && Catalog::STATUSES.includes?(status)
     status
+  end
+
+  private def self.validate_disposition(id : String, row : JSON::Any, status : String?, errors : Array(String)) : Nil
+    return unless status && Catalog::NON_WORK_STATUSES.includes?(status)
+
+    decision = row["decision"]?.try(&.as_h?)
+    notes = decision.try { |value| value["notes"]? }.try(&.as_s?)
+    if notes.nil? || notes.blank?
+      errors << "#{id}: notes required when status=#{status}"
+    end
+    return unless status == "intentional_divergence"
+
+    references = row["references"]?.try(&.as_a?) || [] of JSON::Any
+    documented = references.any? do |reference|
+      reference["role"]?.try(&.as_s?) == "documentation" &&
+        (locator = reference["locator"]?.try(&.as_s?)) && !locator.blank? && locator != "-"
+    end
+    errors << "#{id}: documentation reference required when status=intentional_divergence" unless documented
   end
 
   private def self.validate_references(id : String, row : JSON::Any, status : String?,

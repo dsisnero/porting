@@ -425,7 +425,7 @@ describe "porting import documentation references" do
       ledger = File.join(project, "legacy.tsv")
       File.write(ledger, <<-TSV)
         id	status	documentation_refs	notes
-        src/boxed.go::function::Boxed	ported	plans/parity.md	Crystal has no boxed type.
+        src/boxed.go::function::Boxed	intentional_divergence	plans/parity.md	Crystal has no boxed type.
         TSV
       config = File.join(project, "porting.json")
       File.write(config, {version: 1, source_root: ".", target_root: "."}.to_json)
@@ -438,6 +438,7 @@ describe "porting import documentation references" do
       stderr.should be_empty
       JSON.parse(stdout)["result"]["updated"].as_i.should eq(1)
       row = JSON.parse(File.read(merged))["rows"].as_a.first
+      row["decision"]["recorded_status"].as_s.should eq("intentional_divergence")
       reference = row["references"].as_a.first
       reference["role"].as_s.should eq("documentation")
       reference["locator"].as_s.should eq("plans/parity.md")
@@ -449,6 +450,7 @@ end
 
 describe "porting import comments and status mapping" do
   it "finds the header after a comment preamble and maps legacy statuses" do
+    # `deferred` is not a canonical store status and must be mapped explicitly.
     directory = File.tempname("porting-import-preamble-spec")
     begin
       project = File.join(directory, "project")
@@ -468,7 +470,7 @@ describe "porting import comments and status mapping" do
       File.write(legacy, <<-TSV)
         # baseline=example@abc123 (v1.0.0)
         # source_id\tkind\tstatus\tcrystal_refs\tnotes
-        vendor/huh/form.go::function::NewForm\tfunc\tskipped\tsrc/huh/form.cr\tnot ported upstream
+        vendor/huh/form.go::function::NewForm\tfunc\tdeferred\tsrc/huh/form.cr\tnot ported upstream
         TSV
       config = File.join(project, "porting.json")
       File.write(config, {version: 1, source_root: ".", target_root: "."}.to_json)
@@ -486,13 +488,13 @@ describe "porting import comments and status mapping" do
 
       status, stdout, stderr = run_porting(
         ["import", "--config", config, "--baseline", baseline, "--tsv", legacy, "--out", merged,
-         "--status-map", "skipped=ported"],
+         "--status-map", "deferred=ported"],
       )
       status.should eq(0)
       stderr.should be_empty
       result = JSON.parse(stdout)["result"]
       result["updated"].as_i.should eq(1)
-      result["status_map"].as_h["skipped->ported"].as_i.should eq(1)
+      result["status_map"].as_h["deferred->ported"].as_i.should eq(1)
       row = JSON.parse(File.read(merged))["rows"].as_a.first
       row["decision"]["recorded_status"].as_s.should eq("ported")
       row["decision"]["notes"].as_s.should eq("not ported upstream")
@@ -515,7 +517,7 @@ describe "porting import comments and status mapping" do
 
       status, stdout, stderr = run_porting(
         ["import", "--config", config, "--baseline", baseline, "--tsv", legacy,
-         "--status-map", "skipped=bogus"],
+         "--status-map", "deferred=bogus"],
       )
       status.should eq(2)
       stdout.should be_empty
@@ -917,6 +919,11 @@ describe "porting worklist" do
           {id: "src/d.go::function::D", subject: {kind: "function", name: "D"},
            decision: {recorded_status: "ported"},
            references: [{role: "implementation", locator: "src/d.cr", scheme: "path"}]},
+          {id: "src/e.go::function::E", subject: {kind: "function", name: "E"},
+           decision: {recorded_status: "skipped", notes: "not in the Crystal API"}, references: [] of String},
+          {id: "src/f.go::function::F", subject: {kind: "function", name: "F"},
+           decision: {recorded_status: "intentional_divergence", notes: "different API"},
+           references: [{role: "documentation", locator: "docs/divergences.md", scheme: "path"}]},
         ],
       }.to_json)
       report = File.join(project, "report.json")
@@ -924,6 +931,8 @@ describe "porting worklist" do
         status:   "partial",
         mappings: [
           {source_id: "src/d.go::function::D", status: "matched", target_id: "src/d.cr::method::D"},
+          {source_id: "src/e.go::function::E", status: "matched", target_id: "src/e.cr::method::E"},
+          {source_id: "src/f.go::function::F", status: "matched", target_id: "src/f.cr::method::F"},
           {source_id: "src/c.go::function::C", status: "matched", target_id: "src/c.cr::method::C"},
           {source_id: "src/b.go::function::B", status: "ambiguous", target_id: nil},
           {source_id: "src/a.go::function::A", status: "unmapped_source", target_id: nil},
@@ -955,8 +964,10 @@ describe "porting worklist" do
         ["worklist", "--config", config, "--report", report, "--include-ported"],
       )
       status.should eq(0)
-      JSON.parse(stdout)["result"]["units"].as_a.map { |unit| unit["id"].as_s }
-        .should contain("src/d.go::function::D")
+      included = JSON.parse(stdout)["result"]["units"].as_a.map { |unit| unit["id"].as_s }
+      included.should contain("src/d.go::function::D")
+      included.should_not contain("src/e.go::function::E")
+      included.should_not contain("src/f.go::function::F")
     ensure
       FileUtils.rm_rf(directory)
     end

@@ -18,10 +18,12 @@ shard.
 
 ## Where we are (2026-12-14)
 
-- Chiasmus is pinned to **main** (`branch: main`; `shard.lock` resolves
-  `52eb932`, the rebased PR #4 head). The porting engine, typed extraction,
-  CLI/package, TS/JS, Crystal-record, Rust-alias, Crystal-grammar and
-  adoption-ergonomics fixes are merged there; PRs #2, #3 and #4 are merged.
+- Chiasmus is pinned to **main** (`branch: main`; `shard.lock` resolves local
+  `d9d7296`, which includes `23eec54`). The porting engine, typed extraction,
+  CLI/package, TS/JS, Crystal-record, Rust-alias, Crystal-grammar,
+  adoption-ergonomics and terminal non-work status fixes are there; PRs #2, #3
+  and #4 are merged. Local `main` is ahead of `origin/main` by two commits
+  (`23eec54`, `d9d7296`); push them before trusting a fresh install.
 - `vendor-report`, `vendor-diff` (git refs in temporary worktrees) and
   `--emit-refresh` (curated manifests, proposal, migrate template, stale
   completions) are implemented and covered by specs.
@@ -71,12 +73,20 @@ shard.
   (optionally filtered by `--workflow`/`--ref`) wakes the session with
   `opencode --session <id> --prompt <summary>`.
 - Crystal reconciliation curation in `../huh.cr` exposed three engine gaps fixed
-  locally in `../chiasmus.cr` commit `23eec54` (zero-argument Crystal method
-  signatures, generic type-argument normalization for names/owners, and
-  canonical `type`/`namespace` kind compatibility). That commit is not pushed
-  and `shard.yml`/`shard.lock` still record `52eb932`; push and pin it before
-  relying on those reconciliation results from a fresh install. The app now
-  maps Crystal `enum_member` declarations to the canonical `constant` kind.
+  in `../chiasmus.cr` commit `23eec54` (zero-argument Crystal method signatures,
+  generic type-argument normalization for names/owners, and canonical
+  `type`/`namespace` kind compatibility). The app now maps Crystal
+  `enum_member` declarations to the canonical `constant` kind.
+- `skipped` and `intentional_divergence` are canonical terminal non-work
+  statuses (`d9d7296` engine commit). `update` can assign them from an ordinary
+  status; `skipped` requires nonblank notes and `intentional_divergence` also
+  requires a `documentation` reference. Both are omitted from `worklist` and
+  `plan`, and cannot be completed or replaced by ordinary updates.
+- The SQLite parity-plan overlay and `plan-doc` implementation live only on the
+  `experiment/plan-doc` branches in this repo (`c3b83fe`) and `../chiasmus.cr`
+  (`5906514`); `main` never carries the generated plan. `main` keeps the ledger
+  plus small handoff docs; revisit the generated plan only if a pilot proves it
+  useful.
 - `crystal_forge` `v1.14.0` retires its `cross-language-crystal-parity` skill;
   `porting-to-crystal`, `initialize-crystal-porting-project` and
   `crystal-forge-setup-project` route parity work here and document
@@ -86,10 +96,12 @@ shard.
   state in `temp/*-probe/`, never committed). All three reach a usable worklist:
   logos 331 scoped rows, 158/269 legacy IDs matched; codespan 309 scoped rows,
   57/155 matched; bubbletea 1381 rows, 610/618 matched once the scope covered
-  `examples/` and test files. Shared import gaps: legacy status vocabularies
-  (`intentional_divergence`, `skipped`) are rejected, legacy `crystal_refs` are
-  repo-root relative and may be directories (`codespan`: 51), and `unmatched`
-  mixes out-of-scope rows with ID drift. Logos discovery fails unscoped on two
+  `examples/` and test files. Shared import gaps at the time: legacy status
+  vocabularies (`intentional_divergence`, `skipped`) were rejected (now
+  canonical terminal non-work states; other legacy names still use
+  `--status-map`), legacy `crystal_refs` are repo-root relative and may be
+  directories (`codespan`: 51), and `unmatched` mixes out-of-scope rows with ID
+  drift. Logos discovery fails unscoped on two
   deliberately invalid fixture files; codespan discovery succeeds unscoped.
 - bubbletea also exposed: a `# baseline=...` preamble line before the TSV
   header breaks import (`invalid_ledger: Ledger has no status column`);
@@ -156,9 +168,12 @@ shard.
 
 ### Reset handoff
 
-The tree is clean and every change is pushed. Chiasmus PRs #2, #3 and #4 are
-merged and the shard pin is `branch: main` (`shard.lock` `52eb932`). The
-Crystal grammar pin is the fork commit `807c334`.
+Chiasmus PRs #2, #3 and #4 are merged and the shard pin is `branch: main`
+(`shard.lock` `d9d7296`). The Crystal grammar pin is the fork commit `807c334`.
+`../chiasmus.cr` `main` has `23eec54` and `d9d7296`; this repo's `main` has the
+non-work status change. The generated plan experiment is on
+`experiment/plan-doc` in both repositories (`c3b83fe` here, `5906514` in
+`../chiasmus.cr`).
 
 - **Adoption branches** are pushed as `chore/porting-adoption` in `logos`,
   `codespan` and `bubbletea.cr`; none has an open PR yet.
@@ -225,9 +240,10 @@ git -C ../chiasmus.cr rev-parse origin/main 2>/dev/null || true
 `branch: main` it records the main commit. If `lib/chiasmus` looks stale, run
 `shards update chiasmus` before trusting the baseline.
 
-`shard.yml` is on `branch: main`; `shard.lock` records `52eb932`, the merged
-PR #4 head. If it drifts, run `shards update chiasmus` before trusting the
-baseline.
+`shard.yml` is on `branch: main`; `shard.lock` records `d9d7296`, which includes
+the merged PR #4 head `52eb932`, the Crystal reconciliation fix `23eec54` and
+the non-work status change. If it drifts, run `shards update chiasmus` before
+trusting the baseline.
 
 ## Verification hardening
 

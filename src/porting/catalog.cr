@@ -45,7 +45,12 @@ module Porting::App::Catalog
     "constant", "namespace", "macro", "test",
   }
 
-  STATUSES = Set{"missing", "in_progress", "partial", "ported"}
+  STATUSES = Set{
+    "missing", "in_progress", "partial", "ported",
+    "skipped", "intentional_divergence",
+  }
+
+  NON_WORK_STATUSES = Set{"skipped", "intentional_divergence"}
 
   REGISTRATIONS = {
     "go"         => [{"go", "go", "go"}],

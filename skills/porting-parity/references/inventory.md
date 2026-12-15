@@ -86,10 +86,14 @@ methods and Java qualified names line up.
 | `in_progress` | work started | `update` |
 | `partial` | some behavior ported | `update` |
 | `ported` | evidence-backed completion | `complete` only |
+| `skipped` | deliberately not ported; requires nonblank notes | `update` |
+| `intentional_divergence` | deliberate difference; requires nonblank notes and a `documentation` reference | `update` |
 
-There is no `skipped` or `intentional_divergence` state in the store. Retire a
-symbol with `migrate`, or complete the intentionally different behavior and
-record the decision in the row notes.
+`skipped` and `intentional_divergence` are terminal non-work states: ordinary
+updates can assign them from an ordinary status, but cannot replace them, and
+`worklist`/`plan` omit them. Retire a dropped or renamed symbol with `migrate`;
+use these statuses when the source declaration still exists but is intentionally
+not ported or behaves differently.
 
 ## References
 
@@ -103,7 +107,9 @@ repository files and a locator relative to `target_root`.
   file path.
 
 The check requires at least one nonplaceholder reference for `ported` and
-`partial`. Implementation, test and documentation references must be files.
+`partial`, and a documentation reference for `intentional_divergence` (plus
+notes for both `intentional_divergence` and `skipped`). Implementation, test
+and documentation references must be files; `update` can edit all three roles.
 Target-symbol references carry a nonblank identity; the engine validates their
 execution/completion meaning. Audit rejects
 paths that escape `target_root`, and rejects missing paths. Line anchors are

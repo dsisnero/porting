@@ -180,8 +180,8 @@ reviewed store migrations before adopting the new IDs.
    at the merged manifest to preserve the imported decisions.
 
    Legacy vocabularies are mapped instead of hand-edited:
-   `--status-map LEGACY=CANONICAL` (repeatable) converts statuses the store does
-   not know (`skipped`, `intentional_divergence`), `--ref-prefix PREFIX` strips
+   `--status-map LEGACY=CANONICAL` (repeatable) converts legacy statuses the
+   store does not know, `--ref-prefix PREFIX` strips
    a root prefix from references so they resolve from `target_root`, and
    `--expand-dir-refs` replaces a directory reference with the files it
    contains. A reference written as a declaration ID
@@ -302,8 +302,11 @@ reviewed store migrations before adopting the new IDs.
    ```
 
 Do not edit the exported manifest to change status, and do not weaken a check to
-make a row pass. A deliberate behavioral difference is completed with evidence
-and explained in the row notes; a dropped symbol is retired with `migrate`.
+make a row pass. A deliberate behavioral difference is recorded as
+`intentional_divergence` with notes and a `documentation` reference (or
+completed with evidence and explained in notes); a deliberately unported symbol
+is `skipped` with notes; a dropped symbol is retired with `migrate`. `worklist`
+and `plan` omit both non-work statuses.
 
 ## Navigate with chiasmus
 

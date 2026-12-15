@@ -70,6 +70,52 @@ end
       end
     end
 
+    it "validates skipped and intentional divergence disposition requirements" do
+      AppRegression.fixture do |root|
+        status, _, stderr = AppRegression.run(root, "baseline", "--language", "go", "--out", "baseline.json")
+        status.should eq(0), stderr
+        path = File.join(root, "baseline.json")
+        original = JSON.parse(File.read(path))
+        row = original["rows"].as_a.first
+        id = row["id"].as_s
+
+        invalid = JSON.parse(original.to_json)
+        invalid["rows"].as_a.first["decision"].as_h["recorded_status"] = JSON::Any.new("skipped")
+        File.write(path, invalid.to_json)
+        status, _, stderr = AppRegression.run(root, "audit", "--language", "go")
+        status.should eq(1)
+        errors = JSON.parse(stderr)["error"]["details"]["errors"].as_a.map(&.as_s)
+        errors.should contain("#{id}: notes required when status=skipped")
+
+        invalid = JSON.parse(original.to_json)
+        decision = invalid["rows"].as_a.first["decision"].as_h
+        decision["recorded_status"] = JSON::Any.new("intentional_divergence")
+        decision["notes"] = JSON::Any.new("deliberate API difference")
+        invalid["rows"].as_a.first.as_h["references"] = JSON.parse("[]")
+        File.write(path, invalid.to_json)
+        status, _, stderr = AppRegression.run(root, "audit", "--language", "go")
+        status.should eq(1)
+        errors = JSON.parse(stderr)["error"]["details"]["errors"].as_a.map(&.as_s)
+        errors.should contain("#{id}: documentation reference required when status=intentional_divergence")
+
+        File.write(File.join(root, "target", "divergences.md"), "# Divergences\n")
+        invalid["rows"].as_a.first.as_h["references"] =
+          JSON.parse([{role: "documentation", scheme: "path", locator: "divergences.md"}].to_json)
+        File.write(path, invalid.to_json)
+        status, stdout, stderr = AppRegression.run(root, "audit", "--language", "go")
+        status.should eq(0), stderr
+        JSON.parse(stdout)["result"]["ok"].as_bool.should be_true
+
+        valid_skip = JSON.parse(original.to_json)
+        skip_decision = valid_skip["rows"].as_a.first["decision"].as_h
+        skip_decision["recorded_status"] = JSON::Any.new("skipped")
+        skip_decision["notes"] = JSON::Any.new("not in the Crystal API")
+        File.write(path, valid_skip.to_json)
+        status, _, stderr = AppRegression.run(root, "audit", "--language", "go")
+        status.should eq(0), stderr
+      end
+    end
+
     it "rejects placeholder references and malformed scopes" do
       AppRegression.fixture do |root|
         status, _, stderr = AppRegression.run(root, "baseline", "--language", "go", "--out", "baseline.json")

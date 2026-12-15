@@ -93,8 +93,12 @@ files.
 
 ## Ordinary changes
 
-`update` accepts only `missing`, `in_progress` and `partial`, plus `notes` and
-editable references:
+`update` accepts `missing`, `in_progress`, `partial`, `skipped` and
+`intentional_divergence`, plus `notes` and editable references
+(`implementation`, `target_symbol`, `test`, `documentation`). `skipped` requires
+nonblank notes; `intentional_divergence` requires nonblank notes and a
+documentation reference. Both non-work statuses are terminal and omitted from
+`worklist`/`plan`:
 
 ```json
 {
