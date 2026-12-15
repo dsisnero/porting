@@ -184,6 +184,10 @@ end
 {% end %}
 
 describe "manifest snapshots" do
+  it "projects Crystal enum members as constants" do
+    Porting::App::Catalog.canonical_kind("enum_member").should eq("constant")
+  end
+
   it "includes Rust test declarations only when tests are requested" do
     data = JSON.parse({
       "files" => [

@@ -70,6 +70,13 @@ shard.
   `X-Hub-Signature-256`, prints and spools the payload, and `--resume`
   (optionally filtered by `--workflow`/`--ref`) wakes the session with
   `opencode --session <id> --prompt <summary>`.
+- Crystal reconciliation curation in `../huh.cr` exposed three engine gaps fixed
+  locally in `../chiasmus.cr` commit `23eec54` (zero-argument Crystal method
+  signatures, generic type-argument normalization for names/owners, and
+  canonical `type`/`namespace` kind compatibility). That commit is not pushed
+  and `shard.yml`/`shard.lock` still record `52eb932`; push and pin it before
+  relying on those reconciliation results from a fresh install. The app now
+  maps Crystal `enum_member` declarations to the canonical `constant` kind.
 - `crystal_forge` `v1.14.0` retires its `cross-language-crystal-parity` skill;
   `porting-to-crystal`, `initialize-crystal-porting-project` and
   `crystal-forge-setup-project` route parity work here and document

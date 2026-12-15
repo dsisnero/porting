@@ -32,6 +32,7 @@ module Porting::App::Catalog
     "constructor"  => "constructor",
     "const"        => "constant",
     "constant"     => "constant",
+    "enum_member"  => "constant",
     "module"       => "namespace",
     "mod"          => "namespace",
     "namespace"    => "namespace",

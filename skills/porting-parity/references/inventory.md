@@ -58,7 +58,7 @@ language-neutral set and drops auxiliary captures.
 | `function` | func, function |
 | `method` | method |
 | `constructor` | ctor, constructor |
-| `constant` | const, constant |
+| `constant` | const, constant, enum_member |
 | `namespace` | module, mod, namespace |
 | `macro` | macro |
 | `test` | test |
