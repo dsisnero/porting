@@ -165,9 +165,7 @@ module Porting::App::Audit
 
   private def self.validate_path(id : String, locator : String, target_root : String, errors : Array(String)) : Nil
     resolved = File.expand_path(locator, target_root)
-    separator = File::SEPARATOR.to_s
-    prefix = target_root.ends_with?(separator) ? target_root : target_root + separator
-    unless resolved == target_root || resolved.starts_with?(prefix)
+    unless within_root?(resolved, target_root)
       errors << "#{id}: reference escapes target root: #{locator}"
       return
     end
@@ -177,8 +175,16 @@ module Porting::App::Audit
     end
     actual = File.realpath(resolved)
     root = File.realpath(target_root)
-    unless actual.starts_with?(root + separator)
+    unless within_root?(actual, root)
       errors << "#{id}: reference escapes target root through a symlink: #{locator}"
     end
+  end
+
+  private def self.within_root?(path : String, root : String) : Bool
+    relative = Path[path].relative_to?(Path[root])
+    return false unless relative
+
+    logical = relative.to_posix(mappings: false).to_s
+    logical != ".." && !logical.starts_with?("../")
   end
 end

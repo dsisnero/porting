@@ -106,6 +106,15 @@ end
         status.should eq(0), stderr
         JSON.parse(stdout)["result"]["ok"].as_bool.should be_true
 
+        File.write(File.join(root, "divergences.md"), "# Outside target\n")
+        invalid["rows"].as_a.first.as_h["references"] =
+          JSON.parse([{role: "documentation", scheme: "path", locator: "../divergences.md"}].to_json)
+        File.write(path, invalid.to_json)
+        status, _, stderr = AppRegression.run(root, "audit", "--language", "go")
+        status.should eq(1)
+        errors = JSON.parse(stderr)["error"]["details"]["errors"].as_a.map(&.as_s)
+        errors.should contain("#{id}: reference escapes target root: ../divergences.md")
+
         valid_skip = JSON.parse(original.to_json)
         skip_decision = valid_skip["rows"].as_a.first["decision"].as_h
         skip_decision["recorded_status"] = JSON::Any.new("skipped")
