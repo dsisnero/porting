@@ -72,8 +72,10 @@ export PORTING_BIN="$PWD/bin/porting"
 
 Kinds are canonical (`type`, `interface`, `function`, `method`, `constructor`,
 `constant`, `namespace`, `macro`, `test`), not per-language historical labels.
-Statuses are `missing`, `in_progress`, `partial` and `ported`. `update` assigns
-the first three; only `complete` assigns `ported`.
+Statuses are `missing`, `in_progress`, `partial`, `ported`, `skipped` and
+`intentional_divergence`. `update` assigns the ordinary and terminal non-work
+statuses (`skipped` and `intentional_divergence` require rationale notes, and
+divergence also a documentation reference); only `complete` assigns `ported`.
 
 TypeScript and JavaScript have discovery declarations but no typed adapter.
 `reconcile --typed` falls back to discovery for a side without one, so mappings
