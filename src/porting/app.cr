@@ -261,8 +261,8 @@ module Porting::App
   private def self.import_ledger(args : Array(String), output : IO) : Int32
     options = parse_options(
       args,
-      values: %w(--config --baseline --tsv --out --source-map --ref-prefix),
-      flags: %w(--dry-run --expand-dir-refs),
+      values: %w(--config --baseline --tsv --out --source-map --ref-prefix --import-map --report),
+      flags: %w(--dry-run --expand-dir-refs --require-complete),
       lists: %w(--status-map),
     )
     config = load_config(options)
@@ -270,27 +270,39 @@ module Porting::App
     tsv = File.expand_path(required(options, "--tsv"))
     output_path = options.values["--out"]? || (baseline.ends_with?(".json") ? baseline.sub(/\.json$/, ".merged.json") : baseline + ".merged.json")
     output_path = File.expand_path(output_path)
+    report_path = import_report_path(options, output_path)
     source_map = options.values["--source-map"]?.try { |path| load_source_map(File.expand_path(path)) } ||
                  {} of String => String
     status_map = parse_status_map(options.lists["--status-map"]?)
+    import_map = options.values["--import-map"]?.try { |path| ImportMap.load(File.expand_path(path)) } || {} of String => String
     summary = LedgerImport.run(
       baseline, tsv, output_path, options.flags.includes?("--dry-run"), source_map, status_map,
       options.values["--ref-prefix"]?, options.flags.includes?("--expand-dir-refs"), config.target_root,
+      import_map, options.flags.includes?("--require-complete"),
+      report_path, config.fingerprint,
     )
-    emit_result(output, "import", config, JSON.parse({
-      "baseline"                => summary.output,
-      "rows"                    => summary.rows,
-      "matched"                 => summary.matched,
-      "updated"                 => summary.updated,
-      "unmatched"               => summary.unmatched,
-      "unmatched_outside_scope" => summary.outside_scope,
-      "unmatched_id_drift"      => summary.id_drift,
-      "suggested_includes"      => summary.suggested_includes,
-      "status_map"              => summary.status_map,
-      "invalid_status"          => summary.invalid_status,
-      "invalid_rows"            => summary.invalid_rows,
-    }.to_json))
+    emit_result(output, "import", config, summary.result)
     0
+  end
+
+  private def self.import_report_path(options : Options, output_path : String) : String?
+    requested = options.values["--report"]? || return nil
+    path = File.expand_path(requested)
+    protected_paths = %w(--config --baseline --tsv --source-map --import-map)
+      .compact_map { |key| options.values[key]? }.map { |value| import_real_path(value) }
+    protected_paths << import_real_path(output_path)
+    if protected_paths.includes?(import_real_path(path))
+      raise Porting::CLI::CommandError.new("invalid_import_report",
+        "Import report must be separate from the manifest and input files", 2)
+    end
+    path
+  end
+
+  private def self.import_real_path(path : String) : String
+    absolute = File.expand_path(path)
+    return File.realpath(absolute) if File.exists?(absolute)
+    directory = File.dirname(absolute)
+    Dir.exists?(directory) ? File.join(File.realpath(directory), File.basename(absolute)) : absolute
   end
 
   private def self.parse_status_map(entries : Array(String)?) : Hash(String, String)
@@ -1034,6 +1046,7 @@ module Porting::App
            #{program_name} audit --config PATH --language LANG [options]
            #{program_name} import --config PATH --baseline FILE --tsv FILE [--out FILE] [--source-map FILE]
                     [--status-map LEGACY=CANONICAL] [--ref-prefix PREFIX] [--expand-dir-refs]
+                    [--import-map FILE] [--report FILE] [--require-complete] [--dry-run]
            #{program_name} worklist --config PATH [--report FILE] [--limit N]
            #{program_name} vendor-report --config PATH --old FILE --new FILE [--limit N]
            #{program_name} vendor-diff --config PATH --language LANG [--from REF] [--to REF] [options]

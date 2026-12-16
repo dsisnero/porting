@@ -194,6 +194,28 @@ reviewed store migrations before adopting the new IDs.
    `unmatched_outside_scope` versus `unmatched_id_drift`, and the
    `suggested_includes` the out-of-scope rows imply.
 
+   Historical `source_api_id` and `source_test_id` headers are accepted. For
+   reviewed identity changes, pass `--import-map FILE` containing
+   `{"version":1,"mappings":{"old::func::call":"new::method::Owner.call"}}`.
+   Destinations must be exact baseline IDs; explicit mappings override automatic
+   matches. Multiple legacy rows selecting one destination are conflicts and
+   leave that destination unchanged. No executable callback is loaded.
+
+   Inspect `migration_complete`, `untransferred_by_status` and `mapping_report`;
+   audit success alone does not prove every legacy decision transferred. Add
+   `--require-complete` to fail with `import_incomplete` and preserve existing
+   output when any input row remains unresolved. `--dry-run` applies the same
+   rules without writing. The per-row report includes destination, match basis,
+   outcome, reason and ambiguous candidates; unused map entries are also listed.
+   Add `--report FILE` for a durable repair report even on strict failure. It
+   retains the original row values, notes and references plus input hashes and
+   import rules. Edit the map and rerun the original full TSV with
+   `--dry-run --require-complete`; remove `--dry-run` to publish after every row
+   transfers. Resolve true duplicate decisions in a reviewed TSV copy. Do not
+   layer only the pending rows onto a partial result, since that would miss
+   conflicts with previously transferred rows. Keep distinct report filenames
+   when preserving review history.
+
 4. Create the store once. The seed path resolves from the config directory:
 
    ```json

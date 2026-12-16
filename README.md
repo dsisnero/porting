@@ -107,6 +107,60 @@ validates the file and the exact declaration is preserved. Its result separates
 `unmatched_outside_scope` rows from `unmatched_id_drift` and lists the
 `suggested_includes` the ledger implies.
 
+Legacy ID columns `source_id`, `id`, `source_api_id` and `source_test_id` are
+accepted. Missing or ambiguous identity columns fail with an input error.
+For reviewed identity changes, pass `--import-map plans/import-map.json`:
+
+```json
+{
+  "version": 1,
+  "mappings": {
+    "lib/example.rb::func::call": "lib/example.rb::method::Example.call"
+  }
+}
+```
+
+Each entry selects one exact ID in the baseline and overrides automatic
+matching for that legacy ID. Maps can explicitly bridge kind and owner changes;
+they cannot execute code or expand one legacy decision onto multiple rows.
+Unknown destinations fail. Unused entries are listed in `unused_mappings`.
+If multiple input rows select one destination, all are reported as conflicts
+and that destination keeps its baseline decision.
+
+Import results include `migration_complete`, `legacy_rows`,
+`unmatched_by_status`, `untransferred_by_status` and a per-row `mapping_report`
+with the selected destination, match basis, outcome, reason and candidates.
+Default imports can publish a partial result. Add `--require-complete` to fail
+with exit 1 and error code `import_incomplete` unless every legacy row transfers.
+The error details include the report; failed strict imports leave existing
+output untouched. `--dry-run` checks the same rules without writing a manifest.
+A successful audit validates the resulting ledger, not preservation of
+unmatched legacy decisions. Imported statuses remain recorded claims.
+
+Use `--report temp/import-review.json` to keep a repair report, including on
+strict failure or a dry run. It uses the same versioned envelope as a successful
+import. Each row retains its original values, notes and references; the report
+also records column names, input paths and SHA-256 hashes, and the import rules.
+Reports are replaced atomically and must use a path separate from inputs and
+the output manifest.
+
+To finish an import, keep the original TSV and edit the reviewed map, then run:
+
+```sh
+bin/porting import --config porting.json --baseline baseline.json \
+  --tsv legacy.tsv --import-map import-map.json --out merged.json \
+  --report temp/import-review.json --require-complete --dry-run
+# Inspect mapping_report and repair unresolved or conflicting selections.
+# Repeat without --dry-run to publish once migration_complete is true.
+```
+
+For a conflict, select distinct correct destinations. If the legacy rows are
+genuine duplicates, resolve their decisions and evidence in a reviewed copy of
+the TSV and rerun the complete import; do not import only the pending rows over
+the partial result. Retain separate report filenames when keeping review
+history. A missing declaration still needs discovery repaired or its identity
+reviewed before it can transfer; the import map cannot invent baseline rows.
+
 `reconcile --typed` accepts `--include-tests` to map test declarations when the
 ledger tracks them; `baseline` and `audit` accept the same flag.
 

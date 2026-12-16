@@ -18,6 +18,14 @@ shard.
 
 ## Where we are (2026-12-14)
 
+- Reviewed imports (2026-12-16): `import --import-map FILE` accepts a version-1
+  JSON object with `mappings` from legacy IDs to exact baseline IDs. Historical
+  `source_api_id` and `source_test_id` headers now work directly. Results include
+  per-row match reasons, conflicts, unmatched status counts and
+  `migration_complete`; `--require-complete` refuses publication when any row
+  cannot transfer. `--report FILE` persists pending row evidence and input hashes
+  even on strict failure; rerun the full ledger with an edited map to finish.
+  No executable Proc hook or shard pin change is introduced.
 - Chiasmus is pinned to **main** (`branch: main`; `shard.lock` resolves local
   `d9d7296`, which includes `23eec54`). The porting engine, typed extraction,
   CLI/package, TS/JS, Crystal-record, Rust-alias, Crystal-grammar,

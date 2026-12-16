@@ -1,6 +1,8 @@
 require "json"
 
 require "./catalog"
+require "./import_map"
+require "./import_report"
 
 # Import decisions from an existing curated ledger into a generated baseline.
 #
@@ -16,17 +18,20 @@ require "./catalog"
 module Porting::App::LedgerImport
   extend self
 
-  record Summary, output : String, rows : Int32, matched : Int32, updated : Int32,
-    unmatched : Array(String), outside_scope : Array(String), id_drift : Array(String),
-    suggested_includes : Array(String), status_map : Hash(String, Int32),
-    invalid_status : Array(String), invalid_rows : Array(String)
+  private record Resolution, target : JSON::Any? = nil, basis : String? = nil,
+    reason : String? = nil, candidates : Array(String) = [] of String do
+    def target_id : String?
+      target.try(&.["id"].as_s)
+    end
+  end
 
-  private record RowOutcome, matched : Bool = false, updated : Bool = false,
-    unmatched : String? = nil, invalid_status : String? = nil, invalid_row : String? = nil,
-    mapped : String? = nil
+  private record PlannedRow, position : Int32, fields : Array(String), source_id : String,
+    source_status : String?, status : String?, resolution : Resolution,
+    error : String? = nil
 
   private record Columns, status : Int32, notes : Int32?, refs : Int32?, test_refs : Int32?,
-    doc_refs : Int32?, path : Int32?, symbol : Int32?, id : Int32?, kind : Int32?, owner : Int32?
+    doc_refs : Int32?, path : Int32?, symbol : Int32?, id : Int32?, kind : Int32?, owner : Int32?,
+    headers : Array(String)
 
   private record Candidate, row : JSON::Any, kind : String, owner : String?
   private alias NameIndex = Hash(Tuple(String, String), Array(Candidate))
@@ -36,87 +41,111 @@ module Porting::App::LedgerImport
           status_map : Hash(String, String) = {} of String => String,
           ref_prefix : String? = nil,
           expand_dir_refs : Bool = false,
-          target_root : String? = nil) : Summary
-    document, rows = read_baseline(baseline_path)
+          target_root : String? = nil,
+          import_map : Hash(String, String) = {} of String => String,
+          require_complete : Bool = false,
+          report_path : String? = nil, config_sha256 : String? = nil) : Summary
+    baseline_content = File.read(baseline_path)
+    ledger_content = File.read(tsv_path)
+    document, rows = read_baseline(baseline_content)
     by_id, by_name = index_rows(rows)
     includes, excludes = scope_paths(document)
-
-    columns, data = parse_tsv(tsv_path)
-    matched = 0
-    updated = 0
-    unmatched = [] of String
-    outside_scope = [] of String
-    id_drift = [] of String
-    suggested = [] of String
-    mapped_statuses = Hash(String, Int32).new(0)
-    invalid_status = [] of String
-    invalid_rows = [] of String
-
-    data.each_with_index(1) do |fields, position|
-      outcome = import_row(fields, position, columns, by_id, by_name, source_map,
-        status_map, ref_prefix, expand_dir_refs, target_root)
-      matched += 1 if outcome.matched
-      updated += 1 if outcome.updated
-      if mapped = outcome.mapped
-        mapped_statuses[mapped] += 1
-      end
-      if value = outcome.unmatched
-        unmatched << value
-        path = ledger_path(value)
-        if in_scope?(path, includes, excludes)
-          id_drift << value
-        else
-          outside_scope << value
-          suggested << suggest_include(path)
-        end
-      end
-      if value = outcome.invalid_status
-        invalid_status << value
-      end
-      if value = outcome.invalid_row
-        invalid_rows << value
-      end
+    import_map.each_value do |target|
+      ImportMap.invalid("Destination is not an exact baseline ID: #{target.inspect}") unless by_id.has_key?(target)
     end
-
+    columns, data = parse_tsv(tsv_path, ledger_content)
+    plans = data.map_with_index(1) do |fields, position|
+      plan_row(fields, position, columns, by_id, by_name, status_map, import_map)
+    end
+    target_counts = plans.compact_map(&.resolution.target_id).tally
+    reports = plans.map { |plan| row_report(plan, target_counts, columns) }
+    reports.zip(plans).each do |report, plan|
+      next unless report.outcome == "updated"
+      target = plan.resolution.target || raise "Updated import row has no destination"
+      status = plan.status || raise "Updated import row has no status"
+      target.as_h["decision"] = JSON.parse(decision_for(plan.fields, columns, status).to_json)
+      references = references_for(plan.fields, columns, target, status, source_map,
+        ref_prefix, expand_dir_refs, target_root)
+      target.as_h["references"] = JSON.parse(references.to_json)
+    end
+    provenance = JSON.parse({
+      baseline: {path: baseline_path, sha256: Digest::SHA256.hexdigest(baseline_content)},
+      ledger: {path: tsv_path, sha256: Digest::SHA256.hexdigest(ledger_content)},
+      import_map: import_map, status_map: status_map, source_map: source_map,
+      ref_prefix: ref_prefix, expand_dir_refs: expand_dir_refs, target_root: target_root,
+    }.to_json)
+    summary = summarize(out_path, rows.size, plans, reports, import_map, includes, excludes,
+      columns.headers, provenance)
+    summary.write_report(report_path, config_sha256) if report_path
+    if require_complete && !summary.migration_complete?
+      raise Porting::CLI::CommandError.new("import_incomplete",
+        "Not every legacy row could be transferred; inspect mapping_report before publishing", 1,
+        details: summary.result)
+    end
     unless dry_run
       Dir.mkdir_p(File.dirname(out_path))
       File.write(out_path, document.to_pretty_json + "\n")
     end
-    Summary.new(out_path, rows.size, matched, updated, unmatched, outside_scope, id_drift,
-      suggested.uniq!.sort!, mapped_statuses, invalid_status, invalid_rows)
+    summary
   end
 
-  private def self.import_row(fields : Array(String), position : Int32, columns : Columns,
-                              by_id : Hash(String, JSON::Any),
-                              by_name : NameIndex,
-                              source_map : Hash(String, String),
-                              status_map : Hash(String, String),
-                              ref_prefix : String?,
-                              expand_dir_refs : Bool,
-                              target_root : String?) : RowOutcome
+  private def self.plan_row(fields : Array(String), position : Int32, columns : Columns,
+                            by_id : Hash(String, JSON::Any), by_name : NameIndex,
+                            status_map : Hash(String, String), import_map : Hash(String, String)) : PlannedRow
+    identifier = value_at(fields, columns.id) || "row #{position}"
     if fields.size <= columns.status
-      return RowOutcome.new(invalid_row: "row #{position}: fewer columns than the status column")
+      return PlannedRow.new(position, fields, identifier, nil, nil, Resolution.new, "invalid_row")
     end
-    row = match_row(fields, position, columns, by_id, by_name)
-    unless row
-      identifier = columns.id.try { |column| fields[column]? } || "row #{position}"
-      return RowOutcome.new(unmatched: identifier)
-    end
+    source_status = fields[columns.status].strip
+    status = status_map[source_status]? || source_status
+    resolution = if destination = import_map[identifier]?
+                   Resolution.new(by_id[destination], "import_map")
+                 else
+                   match_row(fields, position, columns, by_id, by_name)
+                 end
+    error = Catalog::STATUSES.includes?(status) ? nil : "invalid_status"
+    PlannedRow.new(position, fields, identifier, source_status, status, resolution, error)
+  end
 
-    status = fields[columns.status].strip
-    mapped = status_map[status]?
-    final_status = mapped || status
-    unless Catalog::STATUSES.includes?(final_status)
-      return RowOutcome.new(matched: true, invalid_status: "#{row["id"].as_s}: #{status}")
-    end
+  private def self.row_report(plan : PlannedRow, target_counts : Hash(String, Int32), columns : Columns) : RowReport
+    target = plan.resolution.target_id
+    outcome, reason = if error = plan.error
+                        {error, error == "invalid_row" ? "missing_status_column" : "unsupported_status"}
+                      elsif target.nil?
+                        {"unmatched", plan.resolution.reason}
+                      elsif target_counts[target] > 1
+                        {"conflict", "multiple_legacy_rows"}
+                      else
+                        {"updated", nil}
+                      end
+    RowReport.new(plan.position, plan.source_id, plan.source_status, target,
+      plan.resolution.basis, outcome, reason, plan.resolution.candidates,
+      value_at(plan.fields, columns.notes), parse_references(plan.fields, columns), plan.fields)
+  end
 
-    decision = decision_for(fields, columns, final_status)
-    references = references_for(fields, columns, row, final_status, source_map,
-      ref_prefix, expand_dir_refs, target_root)
-    row_hash = row.as_h
-    row_hash["decision"] = JSON.parse(decision.to_json)
-    row_hash["references"] = JSON.parse(references.to_json)
-    RowOutcome.new(matched: true, updated: true, mapped: mapped.try { |value| "#{status}->#{value}" })
+  private def self.summarize(output : String, count : Int32, plans : Array(PlannedRow),
+                             reports : Array(RowReport), import_map : Hash(String, String),
+                             includes : Array(String), excludes : Array(String),
+                             headers : Array(String), provenance : JSON::Any) : Summary
+    unmatched = reports.select { |entry| entry.outcome == "unmatched" }.map(&.source_id)
+    outside, drift = unmatched.partition { |id| !in_scope?(ledger_path(id), includes, excludes) }
+    suggested = outside.map { |id| suggest_include(ledger_path(id)) }.uniq!.sort!
+    statuses = Hash(String, Int32).new(0)
+    plans.zip(reports).each do |plan, report|
+      if report.outcome == "updated" && plan.source_status != plan.status
+        statuses["#{plan.source_status}->#{plan.status}"] += 1
+      end
+    end
+    invalid_status = reports.select { |entry| entry.outcome == "invalid_status" }.map do |entry|
+      "#{entry.target_id || entry.source_id}: #{entry.source_status}"
+    end
+    invalid_rows = reports.select { |entry| entry.outcome == "invalid_row" }
+      .map { |entry| "row #{entry.row}: fewer columns than the status column" }
+    used = reports.select { |entry| entry.match_basis == "import_map" }.map(&.source_id).to_set
+    Summary.new(output, count, plans.count { |plan| !plan.resolution.target.nil? },
+      reports.count { |entry| entry.outcome == "updated" }, unmatched, outside, drift, suggested,
+      statuses, invalid_status, invalid_rows, reports, import_map.keys.reject { |key| used.includes?(key) }.sort!,
+      headers, provenance)
   end
 
   private def self.decision_for(fields : Array(String), columns : Columns, status : String) : Hash(String, String)
@@ -161,8 +190,8 @@ module Porting::App::LedgerImport
     ]
   end
 
-  private def self.parse_tsv(path : String) : Tuple(Columns, Array(Array(String)))
-    lines = File.read(path).lines
+  private def self.parse_tsv(path : String, content : String) : Tuple(Columns, Array(Array(String)))
+    lines = content.lines
     # A ledger may carry provenance comments (`# baseline=...`, `# kinds=...`)
     # before the column header, so accept the first line that names a status.
     header_position = lines.index do |line|
@@ -183,10 +212,16 @@ module Porting::App::LedgerImport
       doc_refs: column(headers, "documentation_refs", "notes_refs"),
       path: column(headers, "path"),
       symbol: column(headers, "symbol"),
-      id: column(headers, "source_id", "id"),
+      id: column(headers, "source_id", "id", "source_api_id", "source_test_id"),
       kind: column(headers, "kind", "source_kind"),
       owner: column(headers, "owner", "source_owner"),
+      headers: headers,
     )
+    identity_columns = headers.count { |name| name.in?("source_id", "id", "source_api_id", "source_test_id") }
+    if identity_columns > 1 || (columns.id.nil? && (columns.path.nil? || columns.symbol.nil?))
+      raise Porting::CLI::CommandError.new("invalid_ledger",
+        "Expected one ID column (source_id, id, source_api_id, source_test_id), or path and symbol", 2)
+    end
     data = lines[(header_position + 1)..]
       .select { |line| !line.strip.empty? && !line.starts_with?('#') }
       .map { |line| line.rstrip('\n').split('\t', remove_empty: false) }
@@ -198,8 +233,8 @@ module Porting::App::LedgerImport
     nil
   end
 
-  private def self.read_baseline(path : String) : Tuple(JSON::Any, Array(JSON::Any))
-    document = JSON.parse(File.read(path))
+  private def self.read_baseline(content : String) : Tuple(JSON::Any, Array(JSON::Any))
+    document = JSON.parse(content)
     fields = document.as_h? || invalid_baseline("Baseline must be a JSON object")
     unless fields["schema_version"]?.try(&.as_i64?) == 1
       invalid_baseline("Baseline schema_version must be 1")
@@ -281,7 +316,7 @@ module Porting::App::LedgerImport
   end
 
   private def self.match_row(fields : Array(String), position : Int32, columns : Columns,
-                             by_id : Hash(String, JSON::Any), by_name : NameIndex) : JSON::Any?
+                             by_id : Hash(String, JSON::Any), by_name : NameIndex) : Resolution
     path = value_at(fields, columns.path)
     name = value_at(fields, columns.symbol)
     raw_kind = value_at(fields, columns.kind)
@@ -290,8 +325,8 @@ module Porting::App::LedgerImport
     if id = value_at(fields, columns.id)
       id_path, id_kind, id_name = ledger_id_parts(id, position)
       if id_kind
-        return by_id[id]? if by_id.has_key?(id)
-        return nil if raw_kind && Catalog.canonical_kind(raw_kind) != Catalog.canonical_kind(id_kind)
+        return Resolution.new(by_id[id], "exact_id") if by_id.has_key?(id)
+        return Resolution.new(reason: "kind_or_owner_mismatch") if raw_kind && Catalog.canonical_kind(raw_kind) != Catalog.canonical_kind(id_kind)
         raw_kind = id_kind
         path = id_path
         name = id_name
@@ -305,15 +340,24 @@ module Porting::App::LedgerImport
   end
 
   private def self.find_unique(by_name : NameIndex, path : String?, name : String?, raw_kind : String?,
-                               owner : String?) : JSON::Any?
-    return nil unless path && name
-
+                               owner : String?) : Resolution
+    return Resolution.new(reason: "identity_not_found") unless path && name
     kind = raw_kind.try { |value| Catalog.canonical_kind(value) }
-    return nil if raw_kind && kind.nil?
-    candidates = by_name[{path, name}]?.try(&.select do |candidate|
-      (!kind || candidate.kind == kind) && (!owner || candidate.owner == owner)
-    end)
-    candidates.first.row if candidates && candidates.size == 1
+    named = by_name[{path, name}]? || [] of Candidate
+    candidates = named.select do |candidate|
+      (!raw_kind || candidate.kind == kind) && (!owner || candidate.owner == owner)
+    end
+    if candidates.size == 1
+      return Resolution.new(candidates.first.row, "path_symbol")
+    end
+    reason = if candidates.size > 1
+               "ambiguous_identity"
+             elsif named.empty?
+               "identity_not_found"
+             else
+               "kind_or_owner_mismatch"
+             end
+    Resolution.new(reason: reason, candidates: named.map(&.row.["id"].as_s).uniq!.sort!)
   end
 
   private def self.ledger_id_parts(id : String, position : Int32) : Tuple(String, String?, String)

@@ -78,6 +78,15 @@ report envelopes, scope validation, failed extraction, reference placeholders,
 Rust qualified identities, Java overloads and reconciliation publication.
 The full native suite needs Go, Crystal, Rust and Java grammars.
 
+Import regressions also cover historical ID headers, reviewed JSON identity
+maps, kind and owner changes, duplicate destinations, unused mappings, per-row
+ambiguity reasons, status transfer counts, strict publication and dry runs.
+Strict failures must preserve an existing output file; conflicting legacy
+decisions must leave their destination unchanged. These cases use the actual
+CLI and run in both default and full-backend builds.
+Repair-report specs verify original evidence, input fingerprints, strict-failure
+reports, dry-run reports, and protection against overwriting inputs or output.
+
 ```sh
 ruby scripts/test_release_resolver.rb
 ruby scripts/test_gh_webhook.rb
