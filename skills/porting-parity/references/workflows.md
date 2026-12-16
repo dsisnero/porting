@@ -1,7 +1,8 @@
 # Workflows
 
-Every command writes one versioned JSON envelope to stdout, or a versioned error
-to stderr. Never parse human text.
+Operational commands write one versioned JSON envelope to stdout, or a
+versioned error to stderr. Read `--help` only to check available options; parse
+JSON for operation results.
 
 ## Store lifecycle
 
@@ -14,10 +15,12 @@ to stderr. Never parse human text.
 "$PORTING_BIN" import --config porting.json \
   --baseline plans/inventory/go_baseline.json \
   --tsv plans/inventory/legacy.tsv \
-  --out plans/inventory/go_baseline.merged.json
+  --out plans/inventory/go_baseline.merged.json \
+  --report temp/import-review.json --require-complete
 
-# 3. create the SQLite ledger from the seed
+# 3. after strict import succeeds, initialize a temporary store and audit it
 "$PORTING_BIN" initialize --config porting.json --request temp/init.json
+"$PORTING_BIN" audit --config porting.json --language go
 
 # 4. after workflow changes, export the ledger for review
 "$PORTING_BIN" export --config porting.json \
@@ -27,6 +30,8 @@ to stderr. Never parse human text.
 The initialize request accepts `"completion": true` to opt into completion
 policy and `"reviewed_migration": true` to opt into reviewed migrations.
 Reviewed migration also requires `workflow.refresh` in `porting.json`.
+After an import, set its `seed` to the merged manifest, not the fresh baseline;
+otherwise the store would start without the imported decisions.
 
 Ignore `plans/project/` in Git. Commit the exported manifest and any receipts
 directory.
@@ -56,11 +61,15 @@ map those rows.
 
 ## Migrating an existing ledger
 
-Pass `--source-map {"vendor/upstream/foo.go": "src/foo.cr"}` to infer
-implementation refs for imported `ported`/`partial` rows that have none.
+Pass `--source-map source-map.json` to infer implementation refs for imported
+`ported`/`partial` rows that have none. The file contains
+`{"vendor/upstream/foo.go": "src/foo.cr"}`; it maps reference paths, whereas
+`--import-map` maps legacy declaration identities.
 
 `import` accepts the standard `source_id/kind/status/crystal_refs/notes` header
-and path/symbol ledgers (for example `id kind path symbol status - notes`). It
+and path/symbol ledgers (for example `id kind path symbol status - notes`).
+Historical ID headers `source_api_id` and `source_test_id` work directly.
+Missing or ambiguous identity columns fail with an input error. The importer
 matches on canonical ID first, then `path`/`symbol` or `file:symbol`. Statuses,
 references and notes are copied; the baseline's canonical IDs and kinds win.
 
@@ -81,15 +90,87 @@ The importer does not validate references. Old ledgers often carry `-` or stale
 directories there, so `audit` will fail `ported` rows until refs are backfilled.
 That is intentional: imported statuses are claims, not evidence.
 
+### Review and repair an import
+
+Check the selected binary's `--help` for `--import-map`, `--report` and
+`--require-complete` first. Protocol v1 or a newly installed skill is not proof
+that an older cached binary supports them. Use a compatible verified binary or
+build the app with the appropriate engine pin. Never remove strict flags just
+to get an older binary to exit successfully.
+
+Keep the original TSV and its full scope. Use a distinct output manifest and
+`--report temp/import-review.json --require-complete`. An incomplete strict
+import exits 1 with `import_incomplete`, writes the requested repair report and
+leaves existing manifest bytes untouched. Do not switch the live ledger or
+replace its gates on a partial import, even if audit passes on that candidate.
+
+Read `result.migration_complete`, `unmatched_by_status`,
+`untransferred_by_status`, `conflicts` and `mapping_report`. Each report row
+keeps the original values, notes and references, row number, selected target,
+match basis, outcome, reason and candidate IDs. `legacy_columns` explains the
+original values; `provenance` records input paths, hashes and import rules.
+Use distinct report paths when retaining review history. Check hashes before
+comparing retries so input changes are explicit.
+
+Create a reviewed identity map:
+
+```json
+{
+  "version": 1,
+  "mappings": {
+    "lib/example.rb::func::call": "lib/example.rb::method::Example.call"
+  }
+}
+```
+
+Each destination must be one exact baseline ID. Explicit entries override
+automatic matching and can bridge reviewed kind or owner changes. The file is
+data; no executable Proc is loaded. Unknown destinations and malformed maps
+fail with `invalid_import_map`; `unused_mappings` lists entries not applied.
+
+Retry the entire original input, adding the map:
+
+```bash
+"$PORTING_BIN" import --config porting.json --baseline baseline.json \
+  --tsv legacy.tsv --import-map import-map.json --out merged.json \
+  --report temp/import-review.json --dry-run --require-complete
+```
+
+The requested report is written during a dry run, but the manifest is not.
+Multiple legacy rows selecting one destination are conflicts: none of those
+decisions overwrites the baseline decision. Choose the correct distinct targets
+or resolve true duplicate decisions and their combined evidence in a reviewed
+TSV copy. Rerun the full input; importing only pending rows over a partial result
+would miss conflicts against earlier transfers. Do not invent baseline rows,
+guess among repeated examples or narrow scope to make the import pass.
+
+When every row transfers, repeat without `--dry-run` to publish the merged
+manifest. Seed a temporary store from it, run audit and reconciliation, then
+export and compare the decisions/evidence with the seed before adopting it.
+Audit may reveal stale references or a missing `documentation_refs` field on a
+documented divergence. Repair those in a reviewed working copy with actual
+rationale files; do not downgrade the status to evade the reference requirement.
+Retain the originals as provenance after switching to the store workflow.
+
 ## Discovery-only languages
 
-TypeScript and JavaScript have tree-sitter declarations but no typed
+TypeScript, JavaScript and Ruby have tree-sitter declarations but no typed
 extraction adapter. `reconcile --typed` builds a discovery snapshot for that
 side, so matching and `plan` work without typed signatures or callable
-surfaces. Expect `missing_signature` diagnostics from that side. Incomplete
-discovery or typed extraction fails the command; repair the scan before using
-its outputs. Failed reconciliation preserves the original config and generated
-files.
+surfaces. Expect `missing_signature` diagnostics from that side. Parser or
+extractor failures reject the scan; repair them before using its outputs.
+Failed reconciliation preserves the original config and generated files.
+
+Configured Ruby discovery inventories modules/namespaces, assigned constants
+and lexical RSpec example occurrences. Repeated, dynamic and anonymous examples
+receive source-occurrence identities; a loop is not expanded into runtime tests.
+`test_inventory: "source_occurrences"` and
+`runtime_test_coverage_complete: false` make that boundary explicit. Provider
+reports can remain partial with runtime limitations while source discovery
+succeeds. Preserve those diagnostics and the full ledger scope. Corrected Ruby
+kind/owner identities need reviewed import mappings; the default legacy library
+API keeps its old projection. Verify the selected engine build includes these
+fixes rather than assuming every release or local shard pin has them.
 
 ## Ordinary changes
 

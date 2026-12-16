@@ -62,6 +62,14 @@ export PORTING_BIN="$PWD/bin/porting"
 `make grammars` builds the pinned languages from `grammars/manifest.json` into
 `./grammars`; the CLI finds that directory next to the checkout.
 
+Before a legacy import, inspect `"$PORTING_BIN" --help` for `--import-map`,
+`--report` and `--require-complete`. Protocol v1 and native/SQLite capability
+flags do not prove those options exist. An older cached release may lack them;
+select a compatible verified binary or build the current app and its required
+engine pin before using the repair workflow. Do not drop unsupported flags and
+then treat a partial import as complete. Updating the skill does not update an
+installed binary or its Chiasmus engine.
+
 ## The model
 
 - `plans/project/` is the live SQLite ledger; ignore it in Git.
@@ -77,11 +85,14 @@ Statuses are `missing`, `in_progress`, `partial`, `ported`, `skipped` and
 statuses (`skipped` and `intentional_divergence` require rationale notes, and
 divergence also a documentation reference); only `complete` assigns `ported`.
 
-TypeScript and JavaScript have discovery declarations but no typed adapter.
+TypeScript, JavaScript and Ruby have discovery declarations but no typed adapter.
 `reconcile --typed` falls back to discovery for a side without one, so mappings
 and `plan` work; expect `missing_signature` diagnostics and no callable
-surfaces from that side. Any incomplete discovery or typed extraction fails
-the command; repair the scan before accepting a baseline or audit.
+surfaces from that side. Parser/extractor failures reject the scan. Configured
+Ruby source inventories can succeed with partial runtime RSpec reports: one
+lexical example in a loop is one source row, not proof of runtime test coverage.
+Keep the diagnostics and full source scope. See the
+[discovery-only language contract](references/workflows.md#discovery-only-languages).
 
 Read [references/inventory.md](references/inventory.md) for the ledger and
 [references/workflows.md](references/workflows.md) for requests, evidence and
@@ -165,7 +176,8 @@ reviewed store migrations before adopting the new IDs.
    "$PORTING_BIN" import --config porting.json \
      --baseline plans/inventory/<language>_baseline.json \
      --tsv plans/inventory/<old_ledger>.tsv \
-     --out plans/inventory/<language>_baseline.merged.json
+     --out plans/inventory/<language>_baseline.merged.json \
+     --report temp/import-review.json --require-complete
    ```
 
    `import` matches exact canonical IDs first, then unambiguous path/symbol
@@ -194,27 +206,17 @@ reviewed store migrations before adopting the new IDs.
    `unmatched_outside_scope` versus `unmatched_id_drift`, and the
    `suggested_includes` the out-of-scope rows imply.
 
-   Historical `source_api_id` and `source_test_id` headers are accepted. For
-   reviewed identity changes, pass `--import-map FILE` containing
-   `{"version":1,"mappings":{"old::func::call":"new::method::Owner.call"}}`.
-   Destinations must be exact baseline IDs; explicit mappings override automatic
-   matches. Multiple legacy rows selecting one destination are conflicts and
-   leave that destination unchanged. No executable callback is loaded.
-
-   Inspect `migration_complete`, `untransferred_by_status` and `mapping_report`;
-   audit success alone does not prove every legacy decision transferred. Add
-   `--require-complete` to fail with `import_incomplete` and preserve existing
-   output when any input row remains unresolved. `--dry-run` applies the same
-   rules without writing. The per-row report includes destination, match basis,
-   outcome, reason and ambiguous candidates; unused map entries are also listed.
-   Add `--report FILE` for a durable repair report even on strict failure. It
-   retains the original row values, notes and references plus input hashes and
-   import rules. Edit the map and rerun the original full TSV with
-   `--dry-run --require-complete`; remove `--dry-run` to publish after every row
-   transfers. Resolve true duplicate decisions in a reviewed TSV copy. Do not
-   layer only the pending rows onto a partial result, since that would miss
-   conflicts with previously transferred rows. Keep distinct report filenames
-   when preserving review history.
+   Historical `source_api_id` and `source_test_id` headers are accepted.
+   If strict import reports `import_incomplete`, keep the original ledger and
+   gates authoritative. Inspect `mapping_report`, `untransferred_by_status`
+   and input hashes in the persisted report. Use a reviewed JSON `--import-map`
+   for identity changes; rerun the original full input with
+   `--dry-run --require-complete`, then publish without `--dry-run` once every
+   row transfers. Conflicting decisions stay untouched. Do not layer just the
+   pending rows onto a partial result or narrow scope to hide failures.
+   Follow [Review and repair an import](references/workflows.md#review-and-repair-an-import)
+   for the map format, conflict repair, reference repair and publication checks.
+   Audit success alone does not prove every legacy decision transferred.
 
 4. Create the store once. The seed path resolves from the config directory:
 
@@ -449,6 +451,8 @@ These are recurring, verified issues when the target is Crystal:
 
 A chunk is done when:
 
+- during adoption, strict import is complete and all legacy decisions are
+  accounted for before switching the live ledger or its gates;
 - `audit` exits 0;
 - `reconcile --typed` reports `analyzed` or `partial` with no unexplained
   `unmapped_source` mapping in the chunk;
