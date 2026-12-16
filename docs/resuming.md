@@ -16,7 +16,7 @@ upstream tree and no parity ledger, so there is no `plans/parity.md` to read
 and no inventory gate to run. Porting behavior lives in the pinned Chiasmus
 shard.
 
-## Where we are (2026-12-14)
+## Where we are (2026-12-16)
 
 - Reviewed imports (2026-12-16): `import --import-map FILE` accepts a version-1
   JSON object with `mappings` from legacy IDs to exact baseline IDs. Historical
@@ -26,6 +26,21 @@ shard.
   cannot transfer. `--report FILE` persists pending row evidence and input hashes
   even on strict failure; rerun the full ledger with an edited map to finish.
   No executable Proc hook or shard pin change is introduced.
+- Ruby inventory coverage is corrected in local `../chiasmus.cr` commit
+  `7ffdd5c` (after RSpec source identities in `ccd0cd9`): configured discovery
+  includes constants and namespaces; legacy APIs and class/method IDs remain
+  compatible. The app shard lock still records `d9d7296`. The local full binary
+  was tested against the sibling engine; use the documented local override to
+  rebuild it, rather than assuming the current pin includes those fixes.
+- Full lrama scratch adoption is under `temp/import-map-work/`: its latest
+  baseline has 1,800 rows, including 56 constants and 604 test occurrences.
+  Three reviewed mappings bring source imports to 499/1,294; 795 source rows
+  (283 non-missing decisions) and 119/453 test rows remain pending. Reports
+  retain all original evidence. A reviewed TSV copy adds the already cited
+  bitmap rationale as a documentation reference; its SQLite audit and export
+  pass. Strict import still blocks incomplete publication. Original lrama
+  inventories and full source scope are unchanged. App gates pass: lint,
+  default build/specs (42), full build/specs (54), and protocol capabilities.
 - Chiasmus is pinned to **main** (`branch: main`; `shard.lock` resolves local
   `d9d7296`, which includes `23eec54`). The porting engine, typed extraction,
   CLI/package, TS/JS, Crystal-record, Rust-alias, Crystal-grammar,
