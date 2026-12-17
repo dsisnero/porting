@@ -25,13 +25,16 @@ shard.
   `migration_complete`; `--require-complete` refuses publication when any row
   cannot transfer. `--report FILE` persists pending row evidence and input hashes
   even on strict failure; rerun the full ledger with an edited map to finish.
-  No executable Proc hook or shard pin change is introduced.
-- Ruby inventory coverage is corrected in local `../chiasmus.cr` commit
+  No executable Proc hook is introduced.
+- Release `v0.1.3` preparation moves the engine from `d9d7296` to exact commit
+  `ad179b9f0cbfd1d01dbff34c50ecd77c4ac9fc2d` (Chiasmus `v0.3.7`). The archive
+  smoke gate now checks Ruby source coverage, import maps and strict failures.
+  Publish `skills-v0.1.4` after the new binary assets are verified.
+- Ruby inventory coverage is corrected in published `../chiasmus.cr` commit
   `7ffdd5c` (after RSpec source identities in `ccd0cd9`): configured discovery
   includes constants and namespaces; legacy APIs and class/method IDs remain
-  compatible. The app shard lock still records `d9d7296`. The local full binary
-  was tested against the sibling engine; use the documented local override to
-  rebuild it, rather than assuming the current pin includes those fixes.
+  compatible. The app now pins `ad179b9`, which also repairs isolated package
+  grammar lookup and Windows archive naming. Normal builds include the fixes.
 - Full lrama scratch adoption is under `temp/import-map-work/`: its latest
   baseline has 1,800 rows, including 56 constants and 604 test occurrences.
   Three reviewed mappings bring source imports to 499/1,294; 795 source rows
@@ -41,12 +44,11 @@ shard.
   pass. Strict import still blocks incomplete publication. Original lrama
   inventories and full source scope are unchanged. App gates pass: lint,
   default build/specs (42), full build/specs (54), and protocol capabilities.
-- Chiasmus is pinned to **main** (`branch: main`; `shard.lock` resolves local
-  `d9d7296`, which includes `23eec54`). The porting engine, typed extraction,
+- Earlier Chiasmus integration through `d9d7296` (including `23eec54`) delivered
+  the porting engine, typed extraction,
   CLI/package, TS/JS, Crystal-record, Rust-alias, Crystal-grammar,
   adoption-ergonomics and terminal non-work status fixes are there; PRs #2, #3
-  and #4 are merged. Local `main` is ahead of `origin/main` by two commits
-  (`23eec54`, `d9d7296`); push them before trusting a fresh install.
+  and #4 are merged. Those fixes remain in the exact release pin.
 - `vendor-report`, `vendor-diff` (git refs in temporary worktrees) and
   `--emit-refresh` (curated manifests, proposal, migrate template, stale
   completions) are implemented and covered by specs.
@@ -193,10 +195,10 @@ shard.
 
 ### Reset handoff
 
-Chiasmus PRs #2, #3 and #4 are merged and the shard pin is `branch: main`
-(`shard.lock` `d9d7296`). The Crystal grammar pin is the fork commit `807c334`.
-`../chiasmus.cr` `main` has `23eec54` and `d9d7296`; this repo's `main` has the
-non-work status change, release `v0.1.2` and the Windows path fix. The
+Chiasmus PRs #2, #3 and #4 are merged and the shard pin is exact commit
+`ad179b9` in both dependency files. The Crystal grammar pin remains `807c334`.
+Chiasmus `v0.3.7` contains Ruby source inventories and package gate fixes;
+this repo's `v0.1.3` preparation adds reviewed import repair and smoke checks. The
 generated plan experiment is on `experiment/plan-doc` in both repositories
 (`c3b83fe` here, `5906514` in `../chiasmus.cr`).
 
@@ -216,10 +218,10 @@ generated plan experiment is on `experiment/plan-doc` in both repositories
 2. Clean up pdfbox's legacy ledger if adopting it: 3,540 unmatched legacy IDs
    and 2,857 reference errors (directory `src` and missing refs); alef needs a
    declaration-symbol ledger and Crystal target source first.
-3. Run the `v0.1.2` bundle on clean Linux and Windows hosts (the CI runners only
+3. Run the `v0.1.3` bundle on clean Linux and Windows hosts (the CI runners only
    prove it structurally: bundled `lib/` with `$ORIGIN`, DLLs beside
-   `porting.exe`). `ruby scripts/verify_skill_release.rb skills-v0.1.3` plus
-   `ruby scripts/smoke_release.rb <asset> v0.1.2 <platform>` is the check.
+   `porting.exe`). `ruby scripts/verify_skill_release.rb skills-v0.1.4` plus
+   `ruby scripts/smoke_release.rb <asset> v0.1.3 <platform>` is the check.
    (The archived resolver test already installs from the GitHub release and
    checks `porting.cli-v1`; keep `skills-v*` and `v*` tags separate.)
 4. Fold the implementation loop from `crystal_forge`'s `porting-to-crystal` skill
@@ -261,14 +263,10 @@ grep -A3 '^  chiasmus:' shard.yml
 git -C ../chiasmus.cr rev-parse origin/main 2>/dev/null || true
 ```
 
-`shard.lock` records the commit that `lib/chiasmus` was installed from; with
-`branch: main` it records the main commit. If `lib/chiasmus` looks stale, run
-`shards update chiasmus` before trusting the baseline.
-
-`shard.yml` is on `branch: main`; `shard.lock` records `d9d7296`, which includes
-the merged PR #4 head `52eb932`, the Crystal reconciliation fix `23eec54` and
-the non-work status change. If it drifts, run `shards update chiasmus` before
-trusting the baseline.
+`shard.yml` and `shard.lock` must both resolve exact commit `ad179b9`, including
+the earlier reconciliation/status changes and the Ruby inventory fixes.
+Run `make install` if installed sources look stale. Update dependencies only
+for intentional pin moves and review the lock diff for unrelated changes.
 
 ## Verification hardening
 
@@ -276,7 +274,7 @@ The app now validates imports and scope inputs, shares typed declaration IDs
 between baseline/audit/reconciliation, rejects incomplete scans, stages
 reconciliation before publication, and verifies resolver cache contents.
 See [Testing](testing.md) for the regression and extracted-release gates.
-The Chiasmus pin is unchanged; older bare-name baselines need reviewed migration.
+Older bare-name baselines still need reviewed migration after the engine repin.
 
 ## 4. Pick the next change
 

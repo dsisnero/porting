@@ -118,3 +118,9 @@ resolves the host release through the archived resolver. Binary coverage is
 skipped with a clear message until a release ships
 `porting-<platform>.tar.gz`; after that the check installs the release and
 asserts `porting.cli-v1` with native discovery, typed extraction and SQLite.
+
+The extracted-release smoke also checks configured Ruby modules and constants,
+distinct repeated/generated/anonymous RSpec source occurrences, historical ID
+headers, explicit import maps, persisted repair reports and strict incomplete
+imports preserving existing output. These checks run from outside the checkout
+against each packaged platform binary and its bundled grammars.

@@ -84,7 +84,57 @@ module SmokeRelease
       worklist = run.call("worklist", "--config", "porting.json")
       units = Array(worklist["units"]).map { |unit| unit["id"] }
       require!(units == ["main.go::function::Add"], worklist.inspect)
+
+      smoke_ruby_import(run, binary, root, env)
     end
+  end
+
+  def smoke_ruby_import(run, binary, root, env)
+    FileUtils.mkdir_p(root.join("source/spec").to_s)
+    File.write(root.join("source/spec/item_spec.rb").to_s, <<~'RUBY_SOURCE')
+      module Smoke
+        VALUE = 1
+      end
+      RSpec.describe('Smoke') do
+        it('same') {}
+        it('same') {}
+        [1, 2].each { |value| it("uses #{value}") {} }
+        it { true }
+      end
+    RUBY_SOURCE
+    result = run.call("baseline", "--config", "porting.json", "--language", "ruby",
+                      "--include-tests", "--out", "ruby-baseline.json")
+    rows = JSON.parse(root.join("ruby-baseline.json").read).fetch("rows")
+    tests = rows.select { |row| row.dig("subject", "kind") == "test" }
+    require!(result["rows"] == 6 && tests.size == 4 && tests.map { |row| row["id"] }.uniq.size == 4,
+             "Ruby source inventory dropped declarations: #{result}")
+    expected = ["spec/item_spec.rb::namespace::Smoke", "spec/item_spec.rb::constant::Smoke::VALUE"]
+    require!((expected - rows.map { |row| row["id"] }).empty?, "Ruby namespace/constant identities missing")
+
+    legacy_id = "spec/item_spec.rb::module::LegacySmoke"
+    File.write(root.join("legacy.tsv"), "source_api_id\tstatus\tcrystal_refs\tnotes\n" \
+                                       "#{legacy_id}\tpartial\tother.cr\treviewed release fixture\n")
+    File.write(root.join("import-map.json"), JSON.generate({
+      "version" => 1, "mappings" => { legacy_id => expected.first }
+    }))
+    arguments = ["--config", "porting.json", "--baseline", "ruby-baseline.json",
+                 "--tsv", "legacy.tsv", "--import-map", "import-map.json",
+                 "--out", "ruby-merged.json", "--report", "import-review.json", "--require-complete"]
+    imported = run.call("import", *arguments)
+    require!(imported["migration_complete"] == true && imported["updated"] == 1, imported.inspect)
+    reviewed = JSON.parse(root.join("import-review.json").read).fetch("result")
+    require!(reviewed == imported && reviewed.dig("mapping_report", 0, "match_basis") == "import_map",
+             "Published binary did not persist its reviewed import map")
+    previous = root.join("ruby-merged.json").binread
+    File.open(root.join("legacy.tsv"), "a") { |file| file.puts("spec/item_spec.rb::method::absent\tported\tother.cr\tpending") }
+    out, err, status = Open3.capture3(env, binary.to_s, "import", *arguments, chdir: root.to_s)
+    error = JSON.parse(err).fetch("error")
+    require!(status.exitstatus == 1 && out.empty? && error["code"] == "import_incomplete",
+             "Incomplete release import unexpectedly succeeded: #{out} #{err}")
+    require!(root.join("ruby-merged.json").binread == previous, "Strict import overwrote published bytes")
+    report = JSON.parse(root.join("import-review.json").read).fetch("result")
+    require!(report["migration_complete"] == false && report.dig("untransferred_by_status", "ported") == 1,
+             "Strict release import lost pending decisions")
   end
 end
 
