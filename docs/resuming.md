@@ -26,10 +26,21 @@ shard.
   cannot transfer. `--report FILE` persists pending row evidence and input hashes
   even on strict failure; rerun the full ledger with an edited map to finish.
   No executable Proc hook is introduced.
-- Release `v0.1.3` preparation moves the engine from `d9d7296` to exact commit
+- Published release `v0.1.3` moves the engine from `d9d7296` to exact commit
   `ad179b9f0cbfd1d01dbff34c50ecd77c4ac9fc2d` (Chiasmus `v0.3.7`). The archive
   smoke gate now checks Ruby source coverage, import maps and strict failures.
-  Publish `skills-v0.1.4` after the new binary assets are verified.
+  All four platform jobs passed; downloaded archives passed checksum and
+  manifest verification, and the host archive passed the extended smoke gate.
+  Chiasmus `v0.3.7` also passed its complete release matrix and downloaded host
+  toolchain smoke. Release links: [Porting v0.1.3](https://github.com/dsisnero/porting/releases/tag/v0.1.3)
+  and [Chiasmus v0.3.7](https://github.com/dsisnero/chiasmus.cr/releases/tag/v0.3.7).
+  The canonical skill is published as
+  [skills-v0.1.4](https://github.com/dsisnero/porting/releases/tag/skills-v0.1.4);
+  its nine archived files match the tag, archived resolver fixtures pass, and a
+  fresh resolver download reports `porting.cli-v1`. A pinned `gh skill install`
+  into a temporary directory also passes. Crystal Forge companion skills are
+  published as [v1.14.1](https://github.com/dsisnero/crystal_forge/releases/tag/v1.14.1),
+  with all twelve skills installed and the three updated skill bodies verified.
 - Ruby inventory coverage is corrected in published `../chiasmus.cr` commit
   `7ffdd5c` (after RSpec source identities in `ccd0cd9`): configured discovery
   includes constants and namespaces; legacy APIs and class/method IDs remain
@@ -69,13 +80,16 @@ shard.
   repository. The resolver is `skills/porting-parity/scripts/resolve.rb`
   (Ruby 2.6+), every platform ships `porting-<platform>.tar.gz`, and
   `scripts/release_assets.rb` writes the manifest, archive and checksum.
-- The skill is published at `skills-v0.1.3` (terminal non-work statuses and
+- The skill is published at `skills-v0.1.4` (reviewed import maps, durable repair
+  reports, strict adoption and selected-binary flag checks). Earlier
+  `skills-v0.1.3` added terminal non-work statuses and
   updated status guidance; `skills-v0.1.2` added import flags, adoption guidance
   and rules template; `skills-v0.1.1` was the Ruby conversion and
-  `skills-v0.1.0` the earlier Python one).
+  `skills-v0.1.0` the earlier Python one.
   `gh skill install dsisnero/porting porting-parity` resolves that tag and
-  installs all nine files; the opencode and codex copies are installed at
-  `skills-v0.1.3` with `gh skill`.
+  installs all nine files. Earlier global opencode and codex copies were
+  installed at `skills-v0.1.3`; this publication verified the new version in a
+  temporary directory without replacing those installations.
 - The first binary release (`v0.1.0`) exposed a portability defect: the
   archives linked runner-only libraries (`/opt/homebrew/opt/openssl@1.1`,
   CI-built `libtree-sitter`, MSYS2 DLLs). `scripts/release_bundle.rb` now
@@ -198,7 +212,7 @@ shard.
 Chiasmus PRs #2, #3 and #4 are merged and the shard pin is exact commit
 `ad179b9` in both dependency files. The Crystal grammar pin remains `807c334`.
 Chiasmus `v0.3.7` contains Ruby source inventories and package gate fixes;
-this repo's `v0.1.3` preparation adds reviewed import repair and smoke checks. The
+this repo's published `v0.1.3` adds reviewed import repair and smoke checks. The
 generated plan experiment is on `experiment/plan-doc` in both repositories
 (`c3b83fe` here, `5906514` in `../chiasmus.cr`).
 
