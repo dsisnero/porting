@@ -124,3 +124,12 @@ distinct repeated/generated/anonymous RSpec source occurrences, historical ID
 headers, explicit import maps, persisted repair reports and strict incomplete
 imports preserving existing output. These checks run from outside the checkout
 against each packaged platform binary and its bundled grammars.
+
+## Ruby source-identity integration
+
+The full-backend `app_regression_spec.cr` fixture checks nine Ruby method
+occurrences through the actual CLI: a setter, separate singleton/instance pairs,
+conditional repeats and nested literal eval definitions. Manifest projection must
+retain every identity. Three distinct partial decisions then transfer through a
+strict reviewed-map import. Run the full binary and specs with matching native,
+SQLite and process flags; the default build continues to cover its core profile.

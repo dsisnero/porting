@@ -16,8 +16,25 @@ upstream tree and no parity ledger, so there is no `plans/parity.md` to read
 and no inventory gate to run. Porting behavior lives in the pinned Chiasmus
 shard.
 
-## Where we are (2026-12-16)
+## Where we are (2026-12-19)
 
+- Configured Ruby declaration coverage now pins Chiasmus exact commit
+  `601b89e519e67a0c9bac6284370389b405730cb3` (from `ad179b9`). Setters/operators,
+  distinct instance/singleton identities, repeated occurrences and bounded literal
+  eval bodies retain physical source locations. Unsupported dynamic projections
+  fail closed; no Ruby code is executed. Legacy engine APIs stay unchanged.
+  New configured source IDs require reviewed migration maps.
+- Gates for this integration: lint and default build/specs pass (42); full build
+  and matching full-backend specs pass (55); capabilities retain protocol v1 and
+  all expected optional flags. The exact dependency was installed from Git, not
+  patched in this app. Release v0.1.3 archives/caches are unchanged; this is a
+  feature-branch engine pin, not a published binary release.
+- The sibling lrama full scope inventories 1,982 rows. Reviewed full copies
+  account for all 1,294 declaration and 453 test decisions across 1,894 rows;
+  strict import, isolated SQLite audit and export round-trip pass. Collapsed
+  missing-only occurrences expand with provenance; existing evidenced decisions
+  are not multiplied. Its live regex ledgers remain authoritative until the
+  broader verification/completion adoption phase is finished.
 - Reviewed imports (2026-12-16): `import --import-map FILE` accepts a version-1
   JSON object with `mappings` from legacy IDs to exact baseline IDs. Historical
   `source_api_id` and `source_test_id` headers now work directly. Results include
@@ -46,15 +63,9 @@ shard.
   includes constants and namespaces; legacy APIs and class/method IDs remain
   compatible. The app now pins `ad179b9`, which also repairs isolated package
   grammar lookup and Windows archive naming. Normal builds include the fixes.
-- Full lrama scratch adoption is under `temp/import-map-work/`: its latest
-  baseline has 1,800 rows, including 56 constants and 604 test occurrences.
-  Three reviewed mappings bring source imports to 499/1,294; 795 source rows
-  (283 non-missing decisions) and 119/453 test rows remain pending. Reports
-  retain all original evidence. A reviewed TSV copy adds the already cited
-  bitmap rationale as a documentation reference; its SQLite audit and export
-  pass. Strict import still blocks incomplete publication. Original lrama
-  inventories and full source scope are unchanged. App gates pass: lint,
-  default build/specs (42), full build/specs (54), and protocol capabilities.
+- Historical v0.1.3 scratch adoption is under `temp/import-map-work/`; its
+  1,800-row/partial-import results predate the discovery fixes above. Current
+  reviewed import evidence is maintained in the sibling lrama repository.
 - Earlier Chiasmus integration through `d9d7296` (including `23eec54`) delivered
   the porting engine, typed extraction,
   CLI/package, TS/JS, Crystal-record, Rust-alias, Crystal-grammar,

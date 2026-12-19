@@ -268,3 +268,84 @@ describe "manifest snapshots" do
     full.should eq(["vendor/lib.rs::function::run", "vendor/lib.rs::function::it_runs"])
   end
 end
+
+{% if flag?(:porting_native) && flag?(:porting_sqlite) %}
+  describe "Ruby source inventory CLI integration" do
+    it "preserves setters, method receivers, repeated branches and nested literal eval declarations" do
+      AppRegression.fixture do |root|
+        File.delete(File.join(root, "source", "good.go"))
+        File.write(File.join(root, "source", "coverage.rb"), <<-'RUBY')
+          module InventoryProbe
+            class Example
+              def value=(value)
+                @value = value
+              end
+              def self.render
+                :class_method
+              end
+              def render
+                :instance_method
+              end
+              class << self
+                def call
+                  :class_method
+                end
+              end
+              def call
+                :instance_method
+              end
+              if RUBY_ENGINE == "ruby"
+                def branch
+                  :first
+                end
+              else
+                def branch
+                  :second
+                end
+              end
+              module_eval <<~'SOURCE'
+                def embedded
+                  :literal
+                end
+                class_eval <<~'INNER'
+                  def nested
+                    :nested_literal
+                  end
+                INNER
+              SOURCE
+            end
+          end
+          RUBY
+        status, _stdout, stderr = AppRegression.run(root, "baseline", "--language", "ruby", "--out", "baseline.json")
+        status.should eq(0), stderr
+        rows = JSON.parse(File.read(File.join(root, "baseline.json")))["rows"].as_a
+        methods = rows.select { |row| row["subject"]["kind"].as_s == "method" }
+        names = methods.map { |row| row["subject"]["name"].as_s }
+        methods.size.should eq(9)
+        names.count(&.includes?("#value=")).should eq(1)
+        names.count(&.includes?("render")).should eq(2)
+        names.count(&.includes?("call")).should eq(2)
+        names.count(&.includes?("branch")).should eq(2)
+        names.count(&.includes?("#embedded")).should eq(1)
+        names.count(&.includes?("#nested")).should eq(1)
+        ids = methods.map { |row| row["id"].as_s }
+        ids.uniq.size.should eq(ids.size)
+
+        selected = ["#value=", ".render", "#render"].map do |suffix|
+          methods.find { |row| row["subject"]["name"].as_s.ends_with?(suffix) } || raise "Missing #{suffix}"
+        end
+        legacy_ids = ["coverage.rb::method::legacy_setter", "coverage.rb::method::legacy_singleton", "coverage.rb::method::legacy_instance"]
+        File.write(File.join(root, "legacy.tsv"), "source_id\tstatus\tcrystal_refs\tnotes\n" +
+                                                  legacy_ids.map { |id| "#{id}\tpartial\tmain.cr\tRuby identity regression\n" }.join)
+        mappings = legacy_ids.zip(selected).to_h { |id, row| {id, row["id"].as_s} }
+        File.write(File.join(root, "import-map.json"), {version: 1, mappings: mappings}.to_json)
+        status, stdout, stderr = AppRegression.run(root, "import", "--baseline", "baseline.json", "--tsv", "legacy.tsv",
+          "--import-map", "import-map.json", "--out", "merged.json", "--report", "import-review.json", "--require-complete")
+        status.should eq(0), stderr
+        result = JSON.parse(stdout)["result"]
+        result["migration_complete"].as_bool.should be_true
+        result["updated"].as_i.should eq(3)
+      end
+    end
+  end
+{% end %}

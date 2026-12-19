@@ -265,3 +265,17 @@ make test
 `make test` builds `bin/porting` first because the specs execute the binary.
 See [docs/development.md](docs/development.md) for prerequisites, optional
 backend builds, local engine overrides and moving the Chiasmus pin.
+
+## Ruby declaration inventories
+
+Configured Ruby discovery distinguishes `Owner#instance` from `Owner.singleton`
+methods, includes setters/operators and preserves repeated definitions with
+physical source-occurrence suffixes. Literal `module_eval` and `class_eval`
+bodies can be parsed without executing Ruby; byte/line origins stay in the real
+file. Unsupported computed source or interpolation fails discovery. A narrow
+statically proved symbol-call projection retains located provider diagnostics.
+
+These corrected identities require reviewed import maps for older inventories.
+Ruby reconciliation remains discovery-only, with no typed callable signatures;
+lexical RSpec occurrence counts do not imply runtime test coverage. See
+[the engine source-inventory contract](https://github.com/dsisnero/chiasmus.cr/blob/601b89e519e67a0c9bac6284370389b405730cb3/docs/PORTING-CLI.md#ruby-source-inventories).
