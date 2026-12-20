@@ -72,7 +72,8 @@ module Porting::App::Manifest
     JSON.parse(document)
   end
 
-  def snapshot(data : JSON::Any, include_tests : Bool = false) : JSON::Any
+  def snapshot(data : JSON::Any, include_tests : Bool = false,
+               extra_items : Array(Item) = [] of Item) : JSON::Any
     document = JSON.build do |json|
       json.object do
         json.field "version", 1
@@ -86,6 +87,16 @@ module Porting::App::Manifest
                 json.field "file", entry.file
                 json.field "qualified_name", entry.item.name
                 json.field "signature", entry.signature
+              end
+            end
+            extra_items.each do |item|
+              json.object do
+                json.field "id", item.id
+                json.field "name", item.name.split("::").last
+                json.field "kind", item.kind
+                json.field "file", item.id.split("::", 2).first
+                json.field "qualified_name", item.name
+                json.field "signature", nil
               end
             end
           end

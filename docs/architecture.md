@@ -36,7 +36,7 @@ then move the pin.
 | --- | --- | --- |
 | Entrypoint | `src/porting_cli.cr` | program name, exit status |
 | App dispatch | `src/porting/app.cr` | app commands, capabilities, envelopes |
-| App projections | `src/porting/catalog.cr`, `manifest.cr`, `audit.cr`, `stale_report.cr` | canonical kinds, baseline/snapshot JSON, ledger audit, stale-completion worklist |
+| App projections | `src/porting/catalog.cr`, `manifest.cr`, `audit.cr`, `stale_report.cr`, `vendor_files.cr` | canonical kinds, baseline/snapshot JSON, ledger audit, stale-completion worklist, vendor file-change summary |
 | Engine | `lib/chiasmus/src/porting/` | inventory, discovery, reconciliation, completion, migration, planning |
 | CLI adapter | `lib/chiasmus/src/porting/cli*` | argument parsing, versioned envelopes |
 | Inventory | `lib/chiasmus/src/porting/inventory/` | `legacy_tsv`, `json`, `sqlite` readers |

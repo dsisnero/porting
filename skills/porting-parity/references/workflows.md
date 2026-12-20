@@ -273,6 +273,14 @@ release and retire rows through a reviewed proposal. A retire-only proposal
 `new_id` (or sends `null`); `--emit-refresh` writes that request template when
 no unambiguous pair exists.
 
+`vendor-diff` defaults `--from` to the ledger's recorded
+`baseline.source_revision`, includes test declarations in snapshots when
+`--include-tests` is passed, counts additions outside the ledger's tracked path
+roots as `added_outside_scope` unless `--include-untracked` is passed, and
+reports `files` (category counts plus SHA-256 old/new hashes for data/build
+changes such as `models.json` and `Cargo.toml`). `migrate-request.json` maps
+every carried move, including renamed or owner-changed declarations.
+
 After a re-pin, turn `stale-completion.json` into a worklist joined with the
 live ledger and verification configuration:
 
@@ -281,11 +289,14 @@ live ledger and verification configuration:
   --file <stale-completion.json> [--limit N]
 ```
 
-The result reports pending rows, non-work rows, missing ledger identities,
-per-row references, old/new signatures, whether the verification profile and
-completion policy are configured, and action hints. A stale row keeps its
-recorded status until its port is updated and evidence is re-verified; do not
-demote `ported` with ordinary `update`.
+The result reports pending, certified and non-work rows, missing ledger
+identities, missing completion policies, per-row references, old/new
+signatures, whether the verification profile and completion policy are
+configured, and action hints. Moves with changed signatures are included in the
+stale list. A row with a current-baseline completion receipt is `certified`
+with its evidence SHA-256. A stale row keeps its recorded status until its port
+is updated and evidence is re-verified; do not demote `ported` with ordinary
+`update`.
 
 ## Exit status
 

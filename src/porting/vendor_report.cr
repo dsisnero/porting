@@ -20,17 +20,18 @@ module Porting::App::VendorReport
   record Unit, id : String, change : String, priority : Int32,
     recorded_status : String?, kind : String?,
     old_signature : String?, new_signature : String?, reasons : Array(String),
-    old_id : String? = nil
+    old_id : String? = nil, in_scope : Bool = true
 
   private record Entity, id : String, kind : String, name : String, signature : String
 
   CODE_EXCLUDED_KINDS = Set{"test", "namespace"}
 
   def report(old_snapshot : JSON::Any, new_snapshot : JSON::Any, inventory : JSON::Any,
-             include_tests : Bool = false) : JSON::Any
+             include_tests : Bool = false, include_untracked : Bool = false) : JSON::Any
     old_entities = entities(old_snapshot, "old")
     new_entities = entities(new_snapshot, "new")
     recorded = recorded_statuses(inventory)
+    tracked_roots = tracked_path_roots(inventory)
 
     units, unchanged, missing = classify_existing(old_entities, new_entities, recorded)
     additions = new_entities.reject { |id, _| old_entities.has_key?(id) }.to_a
@@ -44,22 +45,30 @@ module Porting::App::VendorReport
     missing.each do |id, previous|
       units << retired_unit(id, previous, recorded[id]) unless paired_old.includes?(id)
     end
+    outside_scope = 0
     additions.each do |id, current|
       next if paired_new.includes?(id)
       next if !include_tests && CODE_EXCLUDED_KINDS.includes?(current.kind)
 
-      units << added_unit(id, current, recorded[id]?)
+      in_scope = tracked_roots.empty? || tracked_roots.includes?(id.split("::", 2).first.split("/").first)
+      unless in_scope || include_untracked
+        outside_scope += 1
+        next
+      end
+      units << added_unit(id, current, recorded[id]?, in_scope)
     end
 
     units.sort_by! { |unit| {unit.priority, unit.id} }
     summary = {
-      "tracked"   => recorded.size,
-      "compared"  => old_entities.size,
-      "unchanged" => unchanged,
-      "changed"   => units.count { |unit| unit.change == "changed" },
-      "moved"     => pairs.size,
-      "retired"   => units.count { |unit| unit.change == "retired" },
-      "added"     => units.count { |unit| unit.change == "added" },
+      "tracked"             => recorded.size,
+      "compared"            => old_entities.size,
+      "unchanged"           => unchanged,
+      "changed"             => units.count { |unit| unit.change == "changed" },
+      "moved"               => pairs.size,
+      "retired"             => units.count { |unit| unit.change == "retired" },
+      "added"               => units.count { |unit| unit.change == "added" },
+      "added_outside_scope" => outside_scope,
+      "tracked_path_roots"  => tracked_roots.to_a.sort,
     }
     JSON.parse(JSON.build do |json|
       json.object do
@@ -76,6 +85,7 @@ module Porting::App::VendorReport
                 json.field "old_signature", unit.old_signature
                 json.field "new_signature", unit.new_signature
                 json.field "old_id", unit.old_id
+                json.field "in_scope", unit.in_scope
                 json.field "reasons", unit.reasons
               end
             end
@@ -129,9 +139,19 @@ module Porting::App::VendorReport
       previous.signature, nil, ["upstream declaration removed"])
   end
 
-  private def self.added_unit(id : String, current : Entity, state : String?) : Unit
+  private def self.added_unit(id : String, current : Entity, state : String?, in_scope : Bool) : Unit
     Unit.new(id, "added", 3, state, current.kind, nil, current.signature,
-      ["new upstream declaration outside the ledger"])
+      ["new upstream declaration outside the ledger"], nil, in_scope)
+  end
+
+  private def self.tracked_path_roots(inventory : JSON::Any) : Set(String)
+    roots = Set(String).new
+    (inventory["rows"]?.try(&.as_a?) || [] of JSON::Any).each do |row|
+      id = row["id"]?.try(&.as_s?) || next
+      root = id.split("::", 2).first.split("/").first
+      roots << root unless root.blank?
+    end
+    roots
   end
 
   private def self.priority_for(change : String, state : String?) : Int32

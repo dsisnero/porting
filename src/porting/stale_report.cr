@@ -11,24 +11,27 @@ module Porting::App::StaleReport
   private record Row, id : String, kind : String?, priority : Int32,
     recorded_status : String?, old_signature : String?, new_signature : String?,
     old_id : String?, reasons : Array(String), references : Array(JSON::Any),
-    ledger_row : JSON::Any?, policy_configured : Bool, verification_configured : Bool
+    ledger_row : JSON::Any?, policy_configured : Bool, verification_configured : Bool,
+    evidence : String?
 
   private record Context, ledger : Hash(String, JSON::Any), policies : Set(String),
-    verification_configured : Bool, profile_id : String?
+    verification_configured : Bool, profile_id : String?, certificates : Hash(String, String)
 
-  def report(document : JSON::Any, inventory : JSON::Any, workflow : JSON::Any?) : JSON::Any
+  def report(document : JSON::Any, inventory : JSON::Any, workflow : JSON::Any?,
+             certificates : Hash(String, String) = {} of String => String) : JSON::Any
     rows = parse_rows(document)
-    context = context(inventory, workflow)
+    context = context(inventory, workflow, certificates)
     units = rows.map { |entry| build_row(entry, context) }
     units.sort_by! { |unit| {unit.priority, unit.id} }
     summary(units, context)
   end
 
-  private def self.context(inventory : JSON::Any, workflow : JSON::Any?) : Context
+  private def self.context(inventory : JSON::Any, workflow : JSON::Any?,
+                           certificates : Hash(String, String)) : Context
     verification = workflow.try(&.["verification"]?)
     profile_id = verification.try(&.as_h?).try(&.["profile"]?).try(&.as_h?).try(&.["id"]?).try(&.as_s?)
     Context.new(ledger_rows(inventory), policy_ids(workflow),
-      !verification.nil? && !verification.raw.nil?, profile_id)
+      !verification.nil? && !verification.raw.nil?, profile_id, certificates)
   end
 
   private def self.build_row(entry : Hash(String, JSON::Any), context : Context) : Row
@@ -46,7 +49,8 @@ module Porting::App::StaleReport
     Row.new(id, kind, priority, recorded_status,
       entry["old_signature"]?.try(&.as_s?), entry["new_signature"]?.try(&.as_s?),
       entry["old_id"]?.try(&.as_s?), reasons, references,
-      ledger_row, context.policies.includes?(id), context.verification_configured)
+      ledger_row, context.policies.includes?(id), context.verification_configured,
+      context.certificates[id]?)
   end
 
   private def self.ledger_status(ledger_row : JSON::Any?) : String?
@@ -59,13 +63,17 @@ module Porting::App::StaleReport
 
   private def self.summary(units : Array(Row), context : Context) : JSON::Any
     pending = units.count { |unit| state(unit) == "pending" }
+    certified = units.count { |unit| state(unit) == "certified" }
+    missing_policies = units.count { |unit| state(unit) == "pending" && !unit.policy_configured }
     JSON.parse(JSON.build do |json|
       json.object do
         json.field "count", units.size
         json.field "pending", pending
+        json.field "certified", certified
         json.field "verification_configured", context.verification_configured
         json.field "verification_profile", context.profile_id
         json.field "policies_configured", context.policies.size
+        json.field "missing_policies", missing_policies
         json.field "by_priority" { counts_by_priority(units, json) }
         json.field "by_kind" { counts_by_kind(units, json) }
         json.field "rows" do
@@ -109,6 +117,8 @@ module Porting::App::StaleReport
       json.field "references", unit.references
       json.field "verification_configured", unit.verification_configured
       json.field "policy_configured", unit.policy_configured
+      json.field "certified", state(unit) == "certified"
+      json.field "evidence_sha256", unit.evidence
       json.field "actions", actions(unit)
     end
   end
@@ -118,6 +128,7 @@ module Porting::App::StaleReport
 
     status = unit.recorded_status
     return "non_work" if status && Catalog::NON_WORK_STATUSES.includes?(status)
+    return "certified" if unit.evidence
 
     "pending"
   end

@@ -402,8 +402,12 @@ the upstream revision.
    ```
 
    It snapshots each ref in a temporary worktree and never touches the checkout;
-   `--out DIR` keeps both snapshots plus the report. With saved snapshots, use
-   `vendor-report --old <old> --new <new>`.
+   `--out DIR` keeps both snapshots plus the report and file-change summary.
+   `--from` defaults to the ledger's recorded baseline revision. With saved
+   snapshots, use `vendor-report --old <old> --new <new>`. Added declarations
+   outside the ledger's tracked path roots are counted as `added_outside_scope`
+   unless `--include-untracked` is passed; `files.data_files` lists changed
+   data/build files with old/new SHA-256 hashes.
 
    Add `--emit-refresh DIR` to write the refresh artifacts: curated old/new
    manifests (the old manifest reuses the SQLite store's exact active manifest
@@ -416,10 +420,12 @@ the upstream revision.
    the seed, run `refresh`, fill the reviewer and basis in
    `migrate-request.json`, and apply `migrate` after a dry run. Retire-only
    proposals (retirements with no correspondence) emit a request with
-   `new_id: null` and an empty `mappings` list. Export the new seed and
-   regenerate discovery. Rows in `stale-completion.json` keep `ported`
-   (ordinary `update` cannot replace it); port the change in `src/` and
-   re-verify.
+   `new_id: null` and an empty `mappings` list; carried moves (including
+   renamed/owner-changed declarations) are emitted as mappings so their
+   decisions survive. Export the new seed and regenerate discovery. Rows in
+   `stale-completion.json` keep `ported` (ordinary `update` cannot replace it);
+   moved rows with changed signatures are included too. Port the change in
+   `src/` and re-verify.
 
    `changed` rows are declarations whose signature moved; a `ported` row there
    needs the change ported and re-verified (priority 0). `moved` rows pair a
@@ -428,7 +434,9 @@ the upstream revision.
    Re-verify changed rows rather than trusting the old completion evidence.
    Use `"$PORTING_BIN" stale --config porting.json --file <stale-completion.json>`
    to join the stale list with the ledger, target references, verification
-   profile and policies into an actionable worklist with action hints.
+   profile and policies into an actionable worklist with action hints. Rows
+   with a current completion receipt are reported as certified with their
+   evidence SHA-256; missing policies are counted and flagged per row.
 
 5. Configure the two pinned manifests and run `refresh`.
 

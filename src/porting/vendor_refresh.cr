@@ -8,6 +8,8 @@ require "json"
 module Porting::App::VendorRefresh
   extend self
 
+  record Projection, document : JSON::Any, moves : Hash(String, String)
+
   # Rows keyed by exact id, preserving raw fields.
   def rows(document : JSON::Any) : Hash(String, JSON::Any)
     result = {} of String => JSON::Any
@@ -19,13 +21,15 @@ module Porting::App::VendorRefresh
   end
 
   # Returns `new_baseline` with its rows replaced by the carried-over ledger
-  # rows. `moves` maps an old exact id to the id discovery gave it now.
+  # rows and the exact old->new moves actually applied. `moves` maps an old
+  # exact id to the id discovery gave it now.
   def project(old_document : JSON::Any, new_baseline : JSON::Any,
-              moves : Hash(String, String), include_added : Bool) : JSON::Any
+              moves : Hash(String, String), include_added : Bool) : Projection
     old_rows = rows(old_document)
     new_rows = rows(new_baseline)
     kept = [] of JSON::Any
     used = Set(String).new
+    applied = {} of String => String
 
     old_rows.each do |id, old_row|
       if current = new_rows[id]?
@@ -35,6 +39,7 @@ module Porting::App::VendorRefresh
         if current = new_rows[target]?
           kept << carry(old_row, current)
           used << target
+          applied[id] = target
         end
       end
     end
@@ -44,7 +49,7 @@ module Porting::App::VendorRefresh
     # name when the pairing is unambiguous in both directions.
     remaining_old = old_rows.reject { |id, _| used.includes?(id) }
     remaining_new = new_rows.reject { |id, _| used.includes?(id) || old_rows.has_key?(id) }
-    pair_remaining(remaining_old, remaining_new, kept, used)
+    pair_remaining(remaining_old, remaining_new, kept, used, applied)
 
     if include_added
       new_rows.each do |id, row|
@@ -56,13 +61,14 @@ module Porting::App::VendorRefresh
 
     document = new_baseline.as_h.dup
     document["rows"] = JSON.parse(kept.sort_by(&.["id"].as_s).to_json)
-    JSON.parse(document.to_json)
+    Projection.new(JSON.parse(document.to_json), applied)
   end
 
   # Pair remaining rows in two passes: first with the file basename (a file
   # move), then by kind and name alone. Only unambiguous groups pair.
   private def self.pair_remaining(old_rows : Hash(String, JSON::Any), new_rows : Hash(String, JSON::Any),
-                                  kept : Array(JSON::Any), used : Set(String)) : Nil
+                                  kept : Array(JSON::Any), used : Set(String),
+                                  applied : Hash(String, String)) : Nil
     old_left = old_rows
     new_left = new_rows
     [true, false].each do |with_file|
@@ -78,6 +84,7 @@ module Porting::App::VendorRefresh
         new_id, current = new_pair.first
         kept << carry(old_row, current)
         used << new_id
+        applied[old_id] = new_id
         old_left.delete(old_id)
         new_left.delete(new_id)
       end

@@ -144,6 +144,36 @@ describe "porting stale completion runner" do
       FileUtils.rm_rf(directory)
     end
   end
+
+  it "marks stale rows with a current completion certificate as certified" do
+    document = JSON.parse({
+      count: 2,
+      rows:  [
+        {id: "src/a.rs::function::changed", recorded_status: "ported"},
+        {id: "src/b.rs::function::pending", recorded_status: "ported"},
+      ],
+    }.to_json)
+    inventory = JSON.parse({
+      rows: [
+        {id: "src/a.rs::function::changed", subject: {kind: "function", name: "changed"},
+         decision: {recorded_status: "ported"}, references: [] of String},
+        {id: "src/b.rs::function::pending", subject: {kind: "function", name: "pending"},
+         decision: {recorded_status: "ported"}, references: [] of String},
+      ],
+    }.to_json)
+    evidence = "e" * 64
+    result = Porting::App::StaleReport.report(document, inventory, nil, {"src/a.rs::function::changed" => evidence})
+    result["count"].as_i.should eq(2)
+    result["pending"].as_i.should eq(1)
+    result["certified"].as_i.should eq(1)
+    result["missing_policies"].as_i.should eq(1)
+    row = result["rows"].as_a.find { |entry| entry["id"].as_s == "src/a.rs::function::changed" }
+    row.should_not be_nil
+    row.not_nil!["state"].as_s.should eq("certified")
+    row.not_nil!["certified"].as_bool.should be_true
+    row.not_nil!["evidence_sha256"].as_s.should eq(evidence)
+    row.not_nil!["actions"].as_a.should be_empty
+  end
 end
 
 describe "porting scope update" do

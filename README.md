@@ -215,7 +215,14 @@ bin/porting vendor-diff --config porting.json --language rust \
 ```
 
 It runs the same classification as `vendor-report`; `--out DIR` also writes both
-snapshots and the report for review. To compare saved snapshots instead:
+snapshots, the report and a file-change summary for review. `--from` defaults
+to the ledger's recorded `baseline.source_revision`; `--include-tests` includes
+test declarations in both snapshots; `--include-untracked` also lists additions
+outside the ledger's tracked path roots (`src`/`tests` here); the default
+summary reports those as `added_outside_scope`. `result.files` reports
+changed/added/deleted counts by category and SHA-256 hashes for changed
+data/build files such as `src/catalog/models.json` and `Cargo.toml`.
+To compare saved snapshots instead:
 
 ```sh
 bin/porting vendor-report --config porting.json \
@@ -236,14 +243,18 @@ matches `refresh`. Rows whose upstream declaration changed keep their
 recorded status until re-verified — ordinary `update` cannot replace `ported` —
 so `stale-completion.json` is the re-verification list. Each stale row records
 its kind, priority, reasons, source path, old/new signature and ledger
-references. When the proposal has no unambiguous correspondence but does have
-retirements, the emitted `migrate-request.json` is retire-only: `old_id` is the
-first retired ID, `new_id` is `null`, and `mappings` is empty.
+references; moved declarations whose signature changed are included too.
+`migrate-request.json` maps every carried move, including renamed/owner-changed
+moves that the generic proposal correspondence cannot infer. When no move or
+correspondence exists but retirements do, the emitted request is retire-only:
+`old_id` is the first retired ID, `new_id` is `null`, and `mappings` is empty.
 
 `porting stale --config porting.json --file stale-completion.json` joins that
 list with the live ledger and configured verification profile/policies. It
-reports pending rows, non-work rows, missing ledger identities, action hints and
-the target references for each changed declaration; `--limit N` truncates the
+reports pending rows, certified rows, non-work rows, missing ledger identities,
+missing completion policies, action hints and the target references for each
+changed declaration. A row with a current-baseline completion receipt is marked
+`state: "certified"` with its evidence SHA-256; `--limit N` truncates the
 returned rows.
 
 `porting scope --config porting.json --from DIR` updates the config's

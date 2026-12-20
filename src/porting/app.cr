@@ -15,6 +15,7 @@ require "./audit"
 require "./ledger_import"
 require "./vendor_report"
 require "./vendor_refresh"
+require "./vendor_files"
 require "./stale_report"
 require "./worklist"
 
@@ -403,7 +404,10 @@ module Porting::App
     ledger = Porting::CLI::InventoryRead.run(config, nil)
     document = JSON.parse(ledger["document_json"]?.try(&.as_s?) ||
                           raise Porting::CLI::CommandError.new("invalid_inventory", "Inventory returned no document", 1))
-    result = Porting::App::StaleReport.report(JSON.parse(File.read(path)), document, config.workflow)
+    stale_document = JSON.parse(File.read(path))
+    ids = stale_document["rows"]?.try(&.as_a?).try { |rows| rows.compact_map { |row| row.as_h?.try(&.["id"]?).try(&.as_s?) } } || [] of String
+    certificates = completion_certificates(config, ids)
+    result = Porting::App::StaleReport.report(stale_document, document, config.workflow, certificates)
     if raw_limit = options.values["--limit"]?
       limit = raw_limit.to_i?
       raise Porting::CLI::CommandError.new("usage_error", "--limit must be a positive integer", 2) unless limit && limit > 0
@@ -412,6 +416,30 @@ module Porting::App
     result.as_h["file"] = JSON::Any.new(path)
     emit_result(output, "stale", config, result)
     0
+  end
+
+  private def self.completion_certificates(config : Porting::CLI::Configuration, ids : Array(String)) : Hash(String, String)
+    {% if flag?(:porting_sqlite) %}
+      inventory = config.inventory
+      return {} of String => String unless inventory && inventory.format == "sqlite"
+
+      opened = Porting::SQLiteStore.open(inventory.path).receive
+      return {} of String => String if opened.failure?
+
+      store = opened.value!
+      result = {} of String => String
+      ids.each do |id|
+        outcome = store.latest_completion(id).receive
+        next if outcome.failure?
+
+        if receipt = outcome.value!
+          result[id] = receipt.evidence_sha256
+        end
+      end
+      result
+    {% else %}
+      {} of String => String
+    {% end %}
   end
 
   private def self.scope_update(args : Array(String), output : IO) : Int32
@@ -539,7 +567,7 @@ module Porting::App
     options = parse_options(
       args,
       values: %w(--config --language --from --to --out --limit --grammar-dir --emit-refresh),
-      flags: %w(--include-tests --include-added),
+      flags: %w(--include-tests --include-added --include-untracked),
       lists: %w(--include --exclude),
     )
     config_path = File.expand_path(required(options, "--config"))
@@ -547,40 +575,48 @@ module Porting::App
     language = required(options, "--language")
     grammar = Catalog.grammar_directory(options.values["--grammar-dir"]?)
     Catalog.validate_grammars!(grammar, language)
-    from_ref = options.values["--from"]?
-    to_ref = options.values["--to"]?
-    unless from_ref || to_ref
-      raise Porting::CLI::CommandError.new("usage_error", "Expected --from REF or --to REF", 2)
-    end
-    from_ref ||= "HEAD"
-    to_ref ||= "HEAD"
     includes = options.lists["--include"]
     excludes = options.lists["--exclude"]
-
-    old_snapshot = git_ref_snapshot(config, from_ref, language, includes, excludes, grammar)
-    new_snapshot = git_ref_snapshot(config, to_ref, language, includes, excludes, grammar)
+    include_tests = options.flags.includes?("--include-tests")
+    include_untracked = options.flags.includes?("--include-untracked")
 
     ledger = Porting::CLI::InventoryRead.run(config, nil)
     document = JSON.parse(ledger["document_json"]?.try(&.as_s?) ||
                           raise Porting::CLI::CommandError.new("invalid_inventory", "Inventory returned no document", 1))
+    ledger_revision = baseline_revision(document)
+    from_ref = options.values["--from"]?
+    to_ref = options.values["--to"]?
+    unless from_ref || to_ref || ledger_revision
+      raise Porting::CLI::CommandError.new("usage_error", "Expected --from REF or --to REF", 2)
+    end
+    from_ref ||= ledger_revision || "HEAD"
+    to_ref ||= "HEAD"
+
+    old_snapshot = git_ref_snapshot(config, from_ref, language, includes, excludes, grammar, include_tests)
+    new_snapshot = git_ref_snapshot(config, to_ref, language, includes, excludes, grammar, include_tests)
     report = Porting::App::VendorReport.report(old_snapshot, new_snapshot, document,
-      include_tests: options.flags.includes?("--include-tests"))
+      include_tests: include_tests, include_untracked: include_untracked)
     emitted = nil.as(JSON::Any?)
     if emit = options.values["--emit-refresh"]?
       emitted = emit_refresh(
         File.expand_path(emit), config, config_path, to_ref, language, includes, excludes, grammar,
-        options.flags.includes?("--include-tests"), options.flags.includes?("--include-added"),
+        include_tests, options.flags.includes?("--include-added"),
         report, document, ledger["revision"]? || JSON.parse("{}"))
     end
+    repo_root = git_root(config.source_root)
+    source_relative = relative_source_root(config.source_root, repo_root)
+    files = Porting::App::VendorFiles.report(repo_root, source_relative, from_ref, to_ref)
 
     result = JSON.parse(JSON.build do |json|
       json.object do
         json.field "from", from_ref
         json.field "to", to_ref
+        json.field "ledger_revision", ledger_revision
         json.field "language", language
         report.as_h.each do |key, value|
           json.field key, value unless key == "units"
         end
+        json.field "files", files
         units = report["units"].as_a
         if raw_limit = options.values["--limit"]?
           limit = raw_limit.to_i?
@@ -626,7 +662,7 @@ module Porting::App
 
   private def self.git_ref_snapshot(config : Porting::CLI::Configuration, ref : String, language : String,
                                     includes : Array(String), excludes : Array(String),
-                                    grammar : String) : JSON::Any
+                                    grammar : String, include_tests : Bool = false) : JSON::Any
     with_ref_tree(config, ref) do |worktree|
       config_path = File.tempname("porting-vendor-config", ".json")
       begin
@@ -636,11 +672,16 @@ module Porting::App
           target_root: config.target_root,
         }.to_json)
         scoped = Porting::CLI::Configuration.load(config_path)
-        declaration_snapshot(scoped, "source", language, includes, excludes, grammar, false).document
+        declaration_snapshot(scoped, "source", language, includes, excludes, grammar, include_tests).document
       ensure
         File.delete(config_path) if File.exists?(config_path)
       end
     end
+  end
+
+  private def self.baseline_revision(document : JSON::Any) : String?
+    revision = document["baseline"]?.try(&.as_h?).try(&.["source_revision"]?).try(&.as_s?)
+    revision && !revision.blank? ? revision : nil
   end
 
   # A full inventory baseline at one ref, in the shape `refresh` needs.
@@ -722,7 +763,8 @@ module Porting::App
       old_id = unit["old_id"]?.try(&.as_s?) || next
       moves[old_id] = unit["id"].as_s
     end
-    new_document = Porting::App::VendorRefresh.project(old_document, new_baseline, moves, include_added)
+    projection = Porting::App::VendorRefresh.project(old_document, new_baseline, moves, include_added)
+    new_document = projection.document
 
     old_path = File.join(directory, "old_manifest.json")
     new_path = File.join(directory, "new_manifest.json")
@@ -751,7 +793,7 @@ module Porting::App
       {"proposal_sha256" => proposal.sha256, "proposal" => JSON.parse(proposal.to_json)}.to_json + "\n")
 
     migrate_path = nil
-    if request = migrate_request(proposal, revision)
+    if request = migrate_request(proposal, projection.moves, revision)
       migrate_path = File.join(directory, "migrate-request.json")
       File.write(migrate_path, request.to_pretty_json + "\n")
     end
@@ -771,15 +813,15 @@ module Porting::App
     }.to_json)
   end
 
-  private def self.migrate_request(proposal : Porting::BaselineRefresh::Proposal, revision : JSON::Any) : JSON::Any?
-    pairs = proposal.correspondences.reject(&.ambiguous?).map { |pair| {pair.old_id, pair.new_id} }
+  private def self.migrate_request(proposal : Porting::BaselineRefresh::Proposal, moves : Hash(String, String),
+                                   revision : JSON::Any) : JSON::Any?
+    retirements = proposal.retirements.to_set
+    additions = proposal.additions.to_set
+    pairs = moves.to_a.select { |old_id, new_id| retirements.includes?(old_id) && additions.includes?(new_id) }
+    pairs.sort_by!(&.[0])
     return nil if pairs.empty? && proposal.retirements.empty?
 
-    mappings = if pairs.empty?
-                 [] of JSON::Any
-               else
-                 JSON.parse(pairs.sort_by(&.[0]).map { |old_id, new_id| {"old_id" => old_id, "new_id" => new_id} }.to_json).as_a
-               end
+    mappings = JSON.parse(pairs.map { |old_id, new_id| {"old_id" => old_id, "new_id" => new_id} }.to_json).as_a
     old_id = pairs.empty? ? proposal.retirements.first : pairs.first[0]
     new_id = pairs.empty? ? nil : pairs.first[1]
     JSON.parse({
@@ -800,7 +842,7 @@ module Porting::App
     old_rows = Porting::App::VendorRefresh.rows(old_document)
     stale = [] of JSON::Any
     units.each do |unit|
-      next unless unit["change"]?.try(&.as_s?) == "changed"
+      next unless stale_change?(unit)
       next unless unit["recorded_status"]?.try(&.as_s?).in?("ported", "partial")
 
       stale << stale_row(unit, old_rows)
@@ -823,25 +865,60 @@ module Porting::App
     }.to_json)
   end
 
+  private def self.stale_change?(unit : JSON::Any) : Bool
+    change = unit["change"]?.try(&.as_s?)
+    return true if change == "changed"
+    return false unless change == "moved"
+
+    unit["old_signature"]?.try(&.as_s?) != unit["new_signature"]?.try(&.as_s?)
+  end
+
   private def self.stale_row(unit : JSON::Any, old_rows : Hash(String, JSON::Any)) : JSON::Any
     id = unit["id"].as_s
-    ledger_row = old_rows[id]?
-    subject_kind = ledger_row.try { |item| item["subject"]?.try(&.as_h?).try(&.["kind"]?).try(&.as_s?) }
-    references = ledger_row.try { |item| item["references"]?.try(&.as_a?) } || [] of JSON::Any
-    priority = unit["priority"]?.try(&.as_i?) || (unit["recorded_status"]?.try(&.as_s?) == "partial" ? 1 : 0)
+    old_id = unit["old_id"]?.try(&.as_s?)
+    old_key = stale_old_key(old_id, id)
+    ledger_row = old_rows[old_key]? || old_rows[id]?
+    kind = first_present([unit["kind"]?.try(&.as_s?), subject_kind_of(ledger_row), id.split("::", 3)[1]?])
+    recorded_status = unit["recorded_status"]?.try(&.as_s?)
     JSON.parse({
       "id"              => id,
-      "kind"            => unit["kind"]?.try(&.as_s?) || subject_kind || id.split("::", 3)[1]?,
-      "priority"        => priority,
-      "change"          => "changed",
+      "kind"            => kind,
+      "priority"        => stale_priority(unit, recorded_status),
+      "change"          => unit["change"]?.try(&.as_s?) || "changed",
       "source_path"     => id.split("::", 2).first,
-      "recorded_status" => unit["recorded_status"],
+      "old_source_path" => old_key.split("::", 2).first,
+      "recorded_status" => recorded_status,
       "old_signature"   => unit["old_signature"]?.try(&.as_s?) || "",
       "new_signature"   => unit["new_signature"]?.try(&.as_s?) || "",
-      "old_id"          => unit["old_id"]?.try(&.as_s?),
+      "old_id"          => old_id,
       "reasons"         => unit["reasons"]?.try(&.as_a?) || [] of JSON::Any,
-      "references"      => references,
+      "references"      => references_of(ledger_row),
     }.to_json)
+  end
+
+  private def self.stale_old_key(old_id : String?, id : String) : String
+    return id if old_id.nil? || old_id.empty?
+
+    old_id
+  end
+
+  private def self.first_present(values : Array(String?)) : String?
+    values.each do |value|
+      return value if value && !value.empty?
+    end
+    nil
+  end
+
+  private def self.subject_kind_of(ledger_row : JSON::Any?) : String?
+    ledger_row.try { |item| item["subject"]?.try(&.as_h?).try(&.["kind"]?).try(&.as_s?) }
+  end
+
+  private def self.references_of(ledger_row : JSON::Any?) : Array(JSON::Any)
+    ledger_row.try { |item| item["references"]?.try(&.as_a?) } || [] of JSON::Any
+  end
+
+  private def self.stale_priority(unit : JSON::Any, recorded_status : String?) : Int32
+    unit["priority"]?.try(&.as_i?) || (recorded_status == "partial" ? 1 : 0)
   end
 
   private def self.git_root(directory : String) : String
@@ -884,7 +961,7 @@ module Porting::App
     options = parse_options(
       args,
       values: %w(--config --old --new --limit),
-      flags: %w(--include-tests),
+      flags: %w(--include-tests --include-untracked),
       lists: [] of String,
     )
     config = load_config(options)
@@ -898,6 +975,7 @@ module Porting::App
       JSON.parse(File.read(new_path)),
       document,
       include_tests: options.flags.includes?("--include-tests"),
+      include_untracked: options.flags.includes?("--include-untracked"),
     )
     if raw_limit = options.values["--limit"]?
       limit = raw_limit.to_i?
@@ -1059,8 +1137,15 @@ module Porting::App
     with_scoped_config(config, side, language, includes, excludes, grammar) do |scoped|
       if Catalog::TYPED_LANGUAGES.includes?(language)
         data = typed(scoped)
-        snapshot = Manifest.snapshot(data, include_tests)
-        warnings = typed_warnings(data)
+        extras = [] of Manifest::Item
+        if include_tests
+          discovery = discover(scoped)
+          extras = Manifest.items(discovery, "source", true, Catalog::DEFAULT_KINDS).select { |item| item.kind == "test" }
+          warnings = typed_warnings(data) + discovery_warnings(discovery)
+        else
+          warnings = typed_warnings(data)
+        end
+        snapshot = Manifest.snapshot(data, include_tests, extras)
       else
         data = discover(scoped)
         items = Manifest.items(data, "source", include_tests, Catalog::DEFAULT_KINDS)
@@ -1265,8 +1350,8 @@ module Porting::App
            #{program_name} worklist --config PATH [--report FILE] [--limit N]
            #{program_name} stale --config PATH --file FILE [--limit N]
            #{program_name} scope --config PATH (--from DIR | --scope FILE) [--refresh FILE] [--dry-run]
-           #{program_name} vendor-report --config PATH --old FILE --new FILE [--limit N]
-           #{program_name} vendor-diff --config PATH --language LANG [--from REF] [--to REF] [options]
+           #{program_name} vendor-report --config PATH --old FILE --new FILE [--include-tests] [--include-untracked] [--limit N]
+           #{program_name} vendor-diff --config PATH --language LANG [--from REF] [--to REF] [--include-tests] [--include-untracked] [--include-added] [options]
            #{program_name} reconcile --typed --config PATH --source-language LANG [options]
 
     Commands: baseline, audit, export, import, worklist, stale, scope, vendor-report, vendor-diff,

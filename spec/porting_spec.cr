@@ -672,6 +672,7 @@ end
           Dir.mkdir_p(File.join(vendor, "old"))
           File.write(File.join(vendor, "lib.go"), "package demo\n\nfunc Add(a int) int { return a }\n\nfunc Gone() {}\n")
           File.write(File.join(vendor, "old", "moved.go"), "package demo\n\nfunc Moved() {}\n")
+          File.write(File.join(vendor, "data.json"), %({"version": 1}\n))
           git = ->(args : Array(String)) do
             output = IO::Memory.new
             status = Process.run("git", ["-C", vendor] + args, output: output, error: output)
@@ -682,12 +683,14 @@ end
           git.call(["config", "user.name", "Spec"])
           git.call(["add", "."])
           git.call(["commit", "-q", "--no-verify", "-m", "vendor fixture v1"])
+          git.call(["tag", "v1"])
           from = IO::Memory.new
           Process.run("git", ["-C", vendor, "rev-parse", "HEAD"], output: from)
 
           File.write(File.join(vendor, "lib.go"), "package demo\n\nfunc Add(a int64) int64 { return a }\n\nfunc New() {}\n")
+          File.write(File.join(vendor, "data.json"), %({"version": 2}\n))
           File.delete(File.join(vendor, "old", "moved.go"))
-          File.write(File.join(vendor, "moved.go"), "package demo\n\nfunc Moved() {}\n")
+          File.write(File.join(vendor, "moved.go"), "package demo\n\nfunc Moved(a int) {}\n")
           git.call(["add", "-A"])
           git.call(["commit", "-q", "--no-verify", "-m", "vendor fixture v2"])
           to = IO::Memory.new
@@ -721,18 +724,30 @@ end
 
           status, stdout, stderr = run_porting(
             ["vendor-diff", "--config", config, "--language", "go",
-             "--from", from.to_s.strip, "--to", to.to_s.strip],
+             "--to", to.to_s.strip],
             chdir: project,
           )
           status.should eq(0), stderr
           stderr.should be_empty
           result = JSON.parse(stdout)["result"]
+          result["from"].as_s.should eq("v1")
+          result["ledger_revision"].as_s.should eq("v1")
           result["changed"].as_i.should eq(1)
           result["moved"].as_i.should eq(1)
           result["retired"].as_i.should eq(1)
           result["added"].as_i.should eq(1)
           result["units"].as_a.map { |unit| unit["change"].as_s }
             .should eq(["changed", "moved", "retired", "added"])
+          files = result["files"]
+          files["changed"].as_i.should eq(4)
+          files["added"].as_i.should eq(1)
+          files["deleted"].as_i.should eq(1)
+          files["modified"].as_i.should eq(2)
+          files["by_category"].as_h["data"].as_i.should eq(1)
+          data_file = files["data_files"].as_a.find { |entry| entry["path"].as_s == "data.json" }
+          data_file.should_not be_nil
+          data_file.not_nil!["old_sha256"].as_s.should eq(Digest::SHA256.hexdigest("{\"version\": 1}\n"))
+          data_file.not_nil!["new_sha256"].as_s.should eq(Digest::SHA256.hexdigest("{\"version\": 2}\n"))
 
           refresh_dir = File.join(project, "refresh")
           status, stdout, stderr = run_porting(
@@ -743,8 +758,8 @@ end
           status.should eq(0), stderr
           stale = JSON.parse(File.read(File.join(refresh_dir, "stale-completion.json")))
           stale["version"].as_i.should eq(1)
-          stale["count"].as_i.should eq(1)
-          stale["rows"].as_a.size.should eq(1)
+          stale["count"].as_i.should eq(2)
+          stale["rows"].as_a.size.should eq(2)
           row = stale["rows"].as_a.first
           row["id"].as_s.should eq("lib.go::function::Add")
           row["kind"].as_s.should eq("function")
@@ -756,8 +771,18 @@ end
           row["new_signature"].raw.nil?.should be_false
           row["reasons"].as_a.map(&.as_s).should contain("signature changed")
           row["references"].as_a.should be_empty
-          stale["by_kind"].as_h["function"].as_i.should eq(1)
+          moved_row = stale["rows"].as_a.find { |entry| entry["change"].as_s == "moved" }
+          moved_row.should_not be_nil
+          moved_row.not_nil!["id"].as_s.should eq("moved.go::function::Moved")
+          moved_row.not_nil!["old_id"].as_s.should eq("old/moved.go::function::Moved")
+          moved_row.not_nil!["old_source_path"].as_s.should eq("old/moved.go")
+          moved_row.not_nil!["priority"].as_i.should eq(1)
+          stale["by_kind"].as_h["function"].as_i.should eq(2)
           stale["by_priority"].as_h["0"].as_i.should eq(1)
+          stale["by_priority"].as_h["1"].as_i.should eq(1)
+          request = JSON.parse(File.read(File.join(refresh_dir, "migrate-request.json")))
+          mappings = request["mappings"].as_a.map { |pair| {pair["old_id"].as_s, pair["new_id"].as_s} }
+          mappings.should contain({"old/moved.go::function::Moved", "moved.go::function::Moved"})
 
           File.write(File.join(vendor, "lib.go"), "package demo\n")
           File.delete(File.join(vendor, "moved.go"))
@@ -826,6 +851,7 @@ describe "porting vendor report" do
           {id: "src/a.rs::function::added", kind: "function", name: "added", signature: "(b: bool)"},
           {id: "src/new.rs::function::moved", kind: "function", name: "moved", signature: "()"},
           {id: "src/a.rs::test::helper", kind: "test", name: "helper", signature: "()"},
+          {id: "benches/bench.rs::function::bench", kind: "function", name: "bench", signature: "()"},
         ],
       }.to_json)
       config = File.join(project, "porting.json")
@@ -845,10 +871,13 @@ describe "porting vendor report" do
       result["changed"].as_i.should eq(1)
       result["retired"].as_i.should eq(1)
       result["added"].as_i.should eq(1)
+      result["added_outside_scope"].as_i.should eq(1)
+      result["tracked_path_roots"].as_a.map(&.as_s).should eq(["src"])
       result["unchanged"].as_i.should eq(1)
       result["moved"].as_i.should eq(1)
 
       units = result["units"].as_a
+      units.map { |unit| unit["id"].as_s }.should_not contain("benches/bench.rs::function::bench")
       units.map { |unit| unit["id"].as_s }.should eq([
         "src/a.rs::function::changed",
         "src/new.rs::function::moved",
@@ -869,6 +898,17 @@ describe "porting vendor report" do
       status.should eq(0)
       JSON.parse(stdout)["result"]["units"].as_a.map { |unit| unit["id"].as_s }
         .should contain("src/a.rs::test::helper")
+
+      status, stdout, _stderr = run_porting(
+        ["vendor-report", "--config", config, "--old", old_snapshot, "--new", new_snapshot, "--include-untracked"],
+      )
+      status.should eq(0)
+      untracked = JSON.parse(stdout)["result"]
+      untracked["added"].as_i.should eq(2)
+      untracked["added_outside_scope"].as_i.should eq(0)
+      bench = untracked["units"].as_a.find { |unit| unit["id"].as_s == "benches/bench.rs::function::bench" }
+      bench.should_not be_nil
+      bench.not_nil!["in_scope"].as_bool.should be_false
 
       status, stdout, _stderr = run_porting(
         ["vendor-report", "--config", config, "--old", old_snapshot, "--new", new_snapshot, "--limit", "1"],

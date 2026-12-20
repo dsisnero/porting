@@ -107,6 +107,21 @@ shard.
   `audit` against the v0.48.0-rc.2 worktree passed with 3,086 rows. The run
   caught that `--emit-refresh` must reuse the store's active manifest bytes
   instead of a re-exported manifest, which is now fixed.
+- Vendor tracking hardening (2026-12-20): `vendor-diff` defaults `--from` to the
+  ledger's recorded baseline revision, includes test declarations in snapshots
+  when `--include-tests` is passed, reports additions outside tracked path
+  roots as `added_outside_scope` (with `--include-untracked` opt-in) and adds a
+  `files` summary with category counts and SHA-256 hashes for changed data/build
+  files (`models.json`, `Cargo.toml`). `migrate-request.json` now maps every
+  carried move (renamed/owner-changed included), not only same-name proposal
+  correspondences. `stale-completion.json` includes moved rows whose signature
+  changed, and `porting stale` reports current-baseline completion certificates
+  (`certified`, `evidence_sha256`) and `missing_policies`. Re-verified in
+  `temp/crig-v048-verify/`: 67 changed + 8 moved stale rows (75 total; 54
+  missing policies), 432 retired + 9 moved = 441 proposal retirements, 9 move
+  mappings published without losing `ported` decisions, 366 changed vendor
+  files / 207 source / 153 tests with `models.json` hash drift visible,
+  retire-only publish still passes, and the v0.48.0-rc.2 audit remains green.
 - crig adopted v0.47.2 through this workflow: 3,517 ledger rows, audit green,
   106 upstream signature changes queued for the next port batch. Its plan
   record is `crig/plans/parity/next/v0472-repin.md`.
