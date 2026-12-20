@@ -85,9 +85,9 @@ Statuses are `missing`, `in_progress`, `partial`, `ported`, `skipped` and
 statuses (`skipped` and `intentional_divergence` require rationale notes, and
 divergence also a documentation reference); only `complete` assigns `ported`.
 
-TypeScript, JavaScript and Ruby have discovery declarations but no typed adapter.
-`reconcile --typed` falls back to discovery for a side without one, so mappings
-and `plan` work; expect `missing_signature` diagnostics and no callable
+TypeScript, JavaScript, Ruby and C# have discovery declarations but no typed
+adapter. `reconcile --typed` falls back to discovery for a side without one, so
+mappings and `plan` work; expect `missing_signature` diagnostics and no callable
 surfaces from that side. Parser/extractor failures reject the scan. Configured
 Ruby source inventories can succeed with partial runtime RSpec reports: one
 lexical example in a loop is one source row, not proof of runtime test coverage.

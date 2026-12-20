@@ -63,8 +63,11 @@ language-neutral set and drops auxiliary captures.
 | `macro` | macro |
 | `test` | test |
 
-Dropped: `package`, `field`, `params`, `return_type`, `definition.*`,
-`reference.*`, and any other label not in the table.
+A `definition.` prefix maps through the suffix (`definition.class` becomes
+`type`, `definition.enum` becomes `type`, `definition.constructor` becomes
+`constructor`). Dropped: `package`, `field`, `params`, `return_type`,
+`reference.*`, unknown `definition.*` labels such as `definition.import`, and
+any other label not in the table.
 
 ## IDs and names
 

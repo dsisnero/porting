@@ -83,7 +83,7 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: |
-          crystal run scripts/build_grammars.cr -- --languages go,crystal,rust,java
+          crystal run scripts/build_grammars.cr -- --languages go,crystal,rust,java,csharp
           echo "PORTING_GRAMMAR_DIR=$GITHUB_WORKSPACE/grammars" >> "$GITHUB_ENV"
 
       - name: Test all backends on Linux

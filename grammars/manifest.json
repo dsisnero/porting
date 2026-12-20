@@ -20,6 +20,12 @@
       "commit": "e10607b45ff745f5f876bfa3e94fbcc6b44bdc11",
       "subdir": ""
     },
+    "csharp": {
+      "source": "tree-sitter-c-sharp",
+      "repo": "https://github.com/tree-sitter/tree-sitter-c-sharp.git",
+      "commit": "3db5b2b504ca9d7d2122d7b6867427960285e30b",
+      "subdir": ""
+    },
     "crystal": {
       "source": "tree-sitter-crystal",
       "repo": "https://github.com/dsisnero/tree-sitter-crystal.git",

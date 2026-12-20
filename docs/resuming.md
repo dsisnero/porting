@@ -16,8 +16,18 @@ upstream tree and no parity ledger, so there is no `plans/parity.md` to read
 and no inventory gate to run. Porting behavior lives in the pinned Chiasmus
 shard.
 
-## Where we are (2026-12-16)
+## Where we are (2026-12-20)
 
+- C# support (2026-12-20): the app registers `--language csharp` (`.cs`), maps
+  Codeium-style `definition.*` discovery kinds to canonical kinds, and the
+  grammar bundle pins tree-sitter-c-sharp `v0.25.0` (`3db5b2b`). Chiasmus now
+  loads an explicit prebuilt C# grammar through the `tree_sitter_c_sharp`
+  symbol from `libtree-sitter-csharp`; the app pin moves from `ad179b9` to
+  `8fdbedb` for that engine fix. C# is discovery-only: `reconcile --typed`
+  builds a discovery snapshot with `missing_signature` diagnostics, matching
+  the TS/JS/Ruby contract. The C# probe lives in `temp/openapi_cr-probe/`:
+  baseline/audit and discovery-fallback reconciliation pass, and the openapi_cr
+  ledger repairs are tracked separately below.
 - Reviewed imports (2026-12-16): `import --import-map FILE` accepts a version-1
   JSON object with `mappings` from legacy IDs to exact baseline IDs. Historical
   `source_api_id` and `source_test_id` headers now work directly. Results include

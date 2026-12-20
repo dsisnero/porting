@@ -76,7 +76,7 @@ before changing assertions.
 The app regression specs exercise import kind/owner ambiguity, malformed input,
 report envelopes, scope validation, failed extraction, reference placeholders,
 Rust qualified identities, Java overloads and reconciliation publication.
-The full native suite needs Go, Crystal, Rust and Java grammars.
+The full native suite needs Go, Crystal, Rust, Java and C# grammars.
 
 Import regressions also cover historical ID headers, reviewed JSON identity
 maps, kind and owner changes, duplicate destinations, unused mappings, per-row

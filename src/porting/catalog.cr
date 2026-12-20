@@ -61,12 +61,13 @@ module Porting::App::Catalog
     "python"     => [{"py", "python", "python"}],
     "typescript" => [{"ts", "typescript", "typescript"}, {"tsx", "typescript", "tsx"}],
     "javascript" => [{"js", "javascript", "javascript"}],
+    "csharp"     => [{"cs", "csharp", "csharp"}],
   }
 
   TYPED_LANGUAGES = Set{"java", "crystal", "go", "rust"}
 
   def canonical_kind(native : String) : String?
-    KINDS[native]?
+    KINDS[native]? || (native.starts_with?("definition.") ? KINDS[native.lchop("definition.")]? : nil)
   end
 
   def id(file : String, kind : String, name : String) : String

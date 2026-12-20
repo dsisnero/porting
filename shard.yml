@@ -11,7 +11,7 @@ targets:
 dependencies:
   chiasmus:
     github: dsisnero/chiasmus.cr
-    commit: ad179b9f0cbfd1d01dbff34c50ecd77c4ac9fc2d
+    commit: 8fdbedb1a76263b98161fabd21b78834c6139c7c
 
 crystal: '>= 1.22.3'
 license: MIT

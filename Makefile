@@ -36,7 +36,7 @@ build: sidecars
 build-full: sidecars
 	$(SHARDS) build $(TARGET) $(BACKEND_FLAGS)
 
-GRAMMAR_LANGS ?= go,rust,java,crystal,ruby,python,typescript,tsx,javascript
+GRAMMAR_LANGS ?= go,rust,java,crystal,ruby,python,typescript,tsx,javascript,csharp
 grammars:
 	$(CRYSTAL) run scripts/build_grammars.cr -- --out grammars \
 	  --source-dir temp/grammars-src --languages $(GRAMMAR_LANGS)
