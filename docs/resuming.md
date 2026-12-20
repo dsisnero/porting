@@ -26,8 +26,12 @@ shard.
   `8fdbedb` for that engine fix. C# is discovery-only: `reconcile --typed`
   builds a discovery snapshot with `missing_signature` diagnostics, matching
   the TS/JS/Ruby contract. The C# probe lives in `temp/openapi_cr-probe/`:
-  baseline/audit and discovery-fallback reconciliation pass, and the openapi_cr
-  ledger repairs are tracked separately below.
+  baseline/audit pass on 2,295 rows (394/395 Kiota.Builder files), and the
+  openapi_cr ledgers were repaired in commit `822e084c` (refs, source kinds,
+  canonical test/method IDs) so all four TSVs import completely. Remaining
+  openapi_cr target scan blockers are two pinned tree-sitter-crystal parse
+  failures: the array splat in `code_dom/code_class.cr` and the `in` property
+  name in `model.cr`.
 - Reviewed imports (2026-12-16): `import --import-map FILE` accepts a version-1
   JSON object with `mappings` from legacy IDs to exact baseline IDs. Historical
   `source_api_id` and `source_test_id` headers now work directly. Results include
