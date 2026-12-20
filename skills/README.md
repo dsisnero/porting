@@ -42,8 +42,8 @@ Releases are the version the resolver installs from, so publishing is gated:
 
 ```bash
 gh skill publish --dry-run
-gh skill publish --tag skills-v0.1.4
-ruby scripts/verify_skill_release.rb skills-v0.1.4
+gh skill publish --tag skills-v0.1.5
+ruby scripts/verify_skill_release.rb skills-v0.1.5
 ```
 
 Skill tags use `skills-v*`; `v*` stays reserved for binary releases from

@@ -18,6 +18,10 @@ shard.
 
 ## Where we are (2026-12-20)
 
+- Release `v0.1.4` preparation adds C# discovery, grammar bundle support and
+  discovery-only reconciliation. The extracted-release smoke gate checks a C#
+  baseline and audit in addition to Go, Ruby and import workflows. Publish
+  `skills-v0.1.5` after the new binary assets are verified.
 - C# support (2026-12-20): the app registers `--language csharp` (`.cs`), maps
   Codeium-style `definition.*` discovery kinds to canonical kinds, and the
   grammar bundle pins tree-sitter-c-sharp `v0.25.0` (`3db5b2b`). Chiasmus now

@@ -86,7 +86,60 @@ module SmokeRelease
       require!(units == ["main.go::function::Add"], worklist.inspect)
 
       smoke_ruby_import(run, binary, root, env)
+      smoke_csharp(run, root)
     end
+  end
+
+  def smoke_csharp(run, root)
+    FileUtils.mkdir_p(root.join("csharp-source").to_s)
+    File.write(root.join("csharp-source/Demo.cs").to_s, <<~CSHARP)
+      namespace Demo
+      {
+          public class Widget
+          {
+              public Widget() {}
+              public void Run() {}
+          }
+
+          public interface IWidget
+          {
+              void Run();
+          }
+
+          public enum Mode { Fast, Safe }
+          public record Pair(int Left, int Right);
+      }
+    CSHARP
+    File.write(root.join("csharp-porting.json").to_s, JSON.generate({
+      "version" => 1,
+      "source_root" => "csharp-source",
+      "target_root" => ".",
+      "inventory" => { "format" => "sqlite", "path" => "csharp-state/project" }
+    }))
+    result = run.call("baseline", "--config", "csharp-porting.json", "--language", "csharp",
+                      "--out", "csharp-baseline.json")
+    rows = JSON.parse(root.join("csharp-baseline.json").read).fetch("rows")
+    ids = rows.map { |row| row["id"] }
+    expected = [
+      "Demo.cs::type::Widget",
+      "Demo.cs::constructor::Widget",
+      "Demo.cs::method::Run",
+      "Demo.cs::interface::IWidget",
+      "Demo.cs::type::Mode",
+      "Demo.cs::type::Pair",
+      "Demo.cs::namespace::Demo",
+    ]
+    missing = expected - ids
+    raw_kinds = rows.select { |row| row.dig("subject", "kind").to_s.start_with?("definition.") }
+    require!(missing.empty? && raw_kinds.empty?, "C# baseline lost declarations: #{missing.inspect} #{raw_kinds.inspect}")
+    require!(result["rows"] == rows.size, result.inspect)
+    FileUtils.mkdir_p(root.join("csharp-state").to_s)
+    File.write(root.join("csharp-init.json").to_s, JSON.generate({
+      "version" => 1, "store" => "project", "seed" => "csharp-baseline.json"
+    }))
+    run.call("initialize", "--config", "csharp-porting.json", "--request", "csharp-init.json")
+    audit = run.call("audit", "--config", "csharp-porting.json", "--language", "csharp")
+    require!(audit["ok"] == true && audit["discovered"] == rows.size, audit.inspect)
   end
 
   def smoke_ruby_import(run, binary, root, env)
