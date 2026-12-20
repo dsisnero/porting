@@ -838,7 +838,8 @@ describe "porting vendor report" do
       File.write(old_snapshot, {
         entities: [
           {id: "src/a.rs::function::kept", kind: "function", name: "kept", signature: "(a: i32)"},
-          {id: "src/a.rs::function::changed", kind: "function", name: "changed", signature: "(a: i32)"},
+          {id: "src/a.rs::function::changed", kind: "function", name: "changed", signature: "(a: i32)",
+           content_sha256: "a" * 64},
           {id: "src/a.rs::function::gone", kind: "function", name: "gone", signature: "()"},
           {id: "src/old.rs::function::moved", kind: "function", name: "moved", signature: "()"},
         ],
@@ -847,7 +848,8 @@ describe "porting vendor report" do
       File.write(new_snapshot, {
         entities: [
           {id: "src/a.rs::function::kept", kind: "function", name: "kept", signature: "(a: i32)"},
-          {id: "src/a.rs::function::changed", kind: "function", name: "changed", signature: "(a: i64)"},
+          {id: "src/a.rs::function::changed", kind: "function", name: "changed", signature: "(a: i64)",
+           content_sha256: "b" * 64},
           {id: "src/a.rs::function::added", kind: "function", name: "added", signature: "(b: bool)"},
           {id: "src/new.rs::function::moved", kind: "function", name: "moved", signature: "()"},
           {id: "src/a.rs::test::helper", kind: "test", name: "helper", signature: "()"},
@@ -887,6 +889,9 @@ describe "porting vendor report" do
       units[0]["priority"].as_i.should eq(0)
       units[0]["old_signature"].as_s.should eq("(a: i32)")
       units[0]["new_signature"].as_s.should eq("(a: i64)")
+      units[0]["old_content_sha256"].as_s.should eq("a" * 64)
+      units[0]["new_content_sha256"].as_s.should eq("b" * 64)
+      units[0]["reasons"].as_a.map(&.as_s).should contain("content changed")
       units[1]["change"].as_s.should eq("moved")
       units[1]["old_id"].as_s.should eq("src/old.rs::function::moved")
       units[2]["change"].as_s.should eq("retired")

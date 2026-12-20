@@ -20,9 +20,11 @@ module Porting::App::VendorReport
   record Unit, id : String, change : String, priority : Int32,
     recorded_status : String?, kind : String?,
     old_signature : String?, new_signature : String?, reasons : Array(String),
-    old_id : String? = nil, in_scope : Bool = true
+    old_id : String? = nil, in_scope : Bool = true,
+    old_content_sha256 : String? = nil, new_content_sha256 : String? = nil
 
-  private record Entity, id : String, kind : String, name : String, signature : String
+  private record Entity, id : String, kind : String, name : String, signature : String,
+    content_sha256 : String? = nil
 
   CODE_EXCLUDED_KINDS = Set{"test", "namespace"}
 
@@ -86,6 +88,8 @@ module Porting::App::VendorReport
                 json.field "new_signature", unit.new_signature
                 json.field "old_id", unit.old_id
                 json.field "in_scope", unit.in_scope
+                json.field "old_content_sha256", unit.old_content_sha256
+                json.field "new_content_sha256", unit.new_content_sha256
                 json.field "reasons", unit.reasons
               end
             end
@@ -119,29 +123,39 @@ module Porting::App::VendorReport
   private def self.changed_unit(id : String, previous : Entity, current : Entity, state : String) : Unit
     reasons = [] of String
     reasons << "signature changed" unless current.signature == previous.signature
+    reasons << "content changed" if content_changed?(previous, current)
     reasons << "kind changed" unless current.kind == previous.kind
     reasons << "name changed" unless current.name == previous.name
     Unit.new(id, "changed", priority_for("changed", state), state, current.kind,
-      previous.signature, current.signature, reasons)
+      previous.signature, current.signature, reasons, nil, true,
+      previous.content_sha256, current.content_sha256)
   end
 
   private def self.moved_unit(old_id : String, previous : Entity, new_id : String, current : Entity,
                               state : String?) : Unit
     reasons = [] of String
     reasons << "signature changed" unless previous.signature == current.signature
+    reasons << "content changed" if content_changed?(previous, current)
     reasons << "declaration moved upstream"
     Unit.new(new_id, "moved", priority_for("moved", state), state, current.kind,
-      previous.signature, current.signature, reasons, old_id)
+      previous.signature, current.signature, reasons, old_id, true,
+      previous.content_sha256, current.content_sha256)
   end
 
   private def self.retired_unit(id : String, previous : Entity, state : String?) : Unit
     Unit.new(id, "retired", priority_for("retired", state), state, previous.kind,
-      previous.signature, nil, ["upstream declaration removed"])
+      previous.signature, nil, ["upstream declaration removed"], nil, true, previous.content_sha256)
   end
 
   private def self.added_unit(id : String, current : Entity, state : String?, in_scope : Bool) : Unit
     Unit.new(id, "added", 3, state, current.kind, nil, current.signature,
-      ["new upstream declaration outside the ledger"], nil, in_scope)
+      ["new upstream declaration outside the ledger"], nil, in_scope, nil, current.content_sha256)
+  end
+
+  private def self.content_changed?(previous : Entity, current : Entity) : Bool
+    old_sha = previous.content_sha256
+    new_sha = current.content_sha256
+    !old_sha.nil? && !new_sha.nil? && old_sha != new_sha
   end
 
   private def self.tracked_path_roots(inventory : JSON::Any) : Set(String)
@@ -207,6 +221,7 @@ module Porting::App::VendorReport
         entry["kind"]?.try(&.as_s?) || "",
         entry["name"]?.try(&.as_s?) || "",
         entry["signature"]?.try(&.as_s?) || "",
+        entry["content_sha256"]?.try(&.as_s?),
       )
     end
     result

@@ -575,8 +575,11 @@ module Porting::App
     language = required(options, "--language")
     grammar = Catalog.grammar_directory(options.values["--grammar-dir"]?)
     Catalog.validate_grammars!(grammar, language)
+    default_includes, default_excludes = source_native_scope(config, language)
     includes = options.lists["--include"]
+    includes = default_includes if includes.empty?
     excludes = options.lists["--exclude"]
+    excludes = default_excludes if excludes.empty?
     include_tests = options.flags.includes?("--include-tests")
     include_untracked = options.flags.includes?("--include-untracked")
 
@@ -605,7 +608,7 @@ module Porting::App
     end
     repo_root = git_root(config.source_root)
     source_relative = relative_source_root(config.source_root, repo_root)
-    files = Porting::App::VendorFiles.report(repo_root, source_relative, from_ref, to_ref)
+    files = Porting::App::VendorFiles.report(repo_root, source_relative, from_ref, to_ref, includes, excludes)
 
     result = JSON.parse(JSON.build do |json|
       json.object do
@@ -654,6 +657,15 @@ module Porting::App
     end
   end
 
+  private def self.source_native_scope(config : Porting::CLI::Configuration, language : String) : {Array(String), Array(String)}
+    if native = config.native
+      if native.language == language && native.root == config.source_root
+        return {native.include_paths, native.exclude_patterns}
+      end
+    end
+    {[] of String, [] of String}
+  end
+
   private def self.snapshot_root(config : Porting::CLI::Configuration, worktree : String) : String
     root = git_root(config.source_root)
     relative = relative_source_root(config.source_root, root)
@@ -672,7 +684,8 @@ module Porting::App
           target_root: config.target_root,
         }.to_json)
         scoped = Porting::CLI::Configuration.load(config_path)
-        declaration_snapshot(scoped, "source", language, includes, excludes, grammar, include_tests).document
+        declaration_snapshot(scoped, "source", language, includes, excludes, grammar, include_tests,
+          vendor_fingerprints: true).document
       ensure
         File.delete(config_path) if File.exists?(config_path)
       end
@@ -869,8 +882,11 @@ module Porting::App
     change = unit["change"]?.try(&.as_s?)
     return true if change == "changed"
     return false unless change == "moved"
+    return true if unit["old_signature"]?.try(&.as_s?) != unit["new_signature"]?.try(&.as_s?)
 
-    unit["old_signature"]?.try(&.as_s?) != unit["new_signature"]?.try(&.as_s?)
+    old_sha = unit["old_content_sha256"]?.try(&.as_s?)
+    new_sha = unit["new_content_sha256"]?.try(&.as_s?)
+    !old_sha.nil? && !new_sha.nil? && old_sha != new_sha
   end
 
   private def self.stale_row(unit : JSON::Any, old_rows : Hash(String, JSON::Any)) : JSON::Any
@@ -881,18 +897,20 @@ module Porting::App
     kind = first_present([unit["kind"]?.try(&.as_s?), subject_kind_of(ledger_row), id.split("::", 3)[1]?])
     recorded_status = unit["recorded_status"]?.try(&.as_s?)
     JSON.parse({
-      "id"              => id,
-      "kind"            => kind,
-      "priority"        => stale_priority(unit, recorded_status),
-      "change"          => unit["change"]?.try(&.as_s?) || "changed",
-      "source_path"     => id.split("::", 2).first,
-      "old_source_path" => old_key.split("::", 2).first,
-      "recorded_status" => recorded_status,
-      "old_signature"   => unit["old_signature"]?.try(&.as_s?) || "",
-      "new_signature"   => unit["new_signature"]?.try(&.as_s?) || "",
-      "old_id"          => old_id,
-      "reasons"         => unit["reasons"]?.try(&.as_a?) || [] of JSON::Any,
-      "references"      => references_of(ledger_row),
+      "id"                 => id,
+      "kind"               => kind,
+      "priority"           => stale_priority(unit, recorded_status),
+      "change"             => unit["change"]?.try(&.as_s?) || "changed",
+      "source_path"        => id.split("::", 2).first,
+      "old_source_path"    => old_key.split("::", 2).first,
+      "recorded_status"    => recorded_status,
+      "old_signature"      => unit["old_signature"]?.try(&.as_s?) || "",
+      "new_signature"      => unit["new_signature"]?.try(&.as_s?) || "",
+      "old_content_sha256" => unit["old_content_sha256"]?.try(&.as_s?),
+      "new_content_sha256" => unit["new_content_sha256"]?.try(&.as_s?),
+      "old_id"             => old_id,
+      "reasons"            => unit["reasons"]?.try(&.as_a?) || [] of JSON::Any,
+      "references"         => references_of(ledger_row),
     }.to_json)
   end
 
@@ -1131,16 +1149,19 @@ module Porting::App
 
   private def self.declaration_snapshot(config : Porting::CLI::Configuration, side : String, language : String,
                                         includes : Array(String), excludes : Array(String),
-                                        grammar : String, include_tests : Bool) : DeclarationSnapshot
+                                        grammar : String, include_tests : Bool,
+                                        vendor_fingerprints : Bool = false) : DeclarationSnapshot
     snapshot = JSON.parse("null")
     warnings = [] of String
+    fingerprint_root = vendor_fingerprints ? config.source_root : nil
     with_scoped_config(config, side, language, includes, excludes, grammar) do |scoped|
       if Catalog::TYPED_LANGUAGES.includes?(language)
         data = typed(scoped)
         extras = [] of Manifest::Item
         if include_tests
           discovery = discover(scoped)
-          extras = Manifest.items(discovery, "source", true, Catalog::DEFAULT_KINDS).select { |item| item.kind == "test" }
+          extras = Manifest.items(discovery, "source", true, Catalog::DEFAULT_KINDS, fingerprint_root)
+            .select { |item| item.kind == "test" }
           warnings = typed_warnings(data) + discovery_warnings(discovery)
         else
           warnings = typed_warnings(data)
@@ -1148,7 +1169,7 @@ module Porting::App
         snapshot = Manifest.snapshot(data, include_tests, extras)
       else
         data = discover(scoped)
-        items = Manifest.items(data, "source", include_tests, Catalog::DEFAULT_KINDS)
+        items = Manifest.items(data, "source", include_tests, Catalog::DEFAULT_KINDS, fingerprint_root)
         snapshot = Manifest.discovery_snapshot(items)
         warnings = discovery_warnings(data)
       end

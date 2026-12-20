@@ -274,12 +274,16 @@ release and retire rows through a reviewed proposal. A retire-only proposal
 no unambiguous pair exists.
 
 `vendor-diff` defaults `--from` to the ledger's recorded
-`baseline.source_revision`, includes test declarations in snapshots when
+`baseline.source_revision`, inherits the configured native source scope when
+path flags are omitted, includes test declarations in snapshots when
 `--include-tests` is passed, counts additions outside the ledger's tracked path
 roots as `added_outside_scope` unless `--include-untracked` is passed, and
 reports `files` (category counts plus SHA-256 old/new hashes for data/build
-changes such as `models.json` and `Cargo.toml`). `migrate-request.json` maps
-every carried move, including renamed or owner-changed declarations.
+changes such as `models.json` and `Cargo.toml`, filtered to the same scope).
+Discovery-only language snapshots carry per-declaration source content hashes
+so modified C#/Ruby/TS/JS declarations still appear as `changed` even without
+typed signatures. `migrate-request.json` maps every carried move, including
+renamed or owner-changed declarations.
 
 After a re-pin, turn `stale-completion.json` into a worklist joined with the
 live ledger and verification configuration:

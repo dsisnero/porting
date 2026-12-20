@@ -216,12 +216,18 @@ bin/porting vendor-diff --config porting.json --language rust \
 
 It runs the same classification as `vendor-report`; `--out DIR` also writes both
 snapshots, the report and a file-change summary for review. `--from` defaults
-to the ledger's recorded `baseline.source_revision`; `--include-tests` includes
-test declarations in both snapshots; `--include-untracked` also lists additions
+to the ledger's recorded `baseline.source_revision`; configured native source
+scope (`native.scope.include_paths`/`exclude_patterns`) is inherited when
+`--include`/`--exclude` are omitted; `--include-tests` includes test
+declarations in both snapshots; `--include-untracked` also lists additions
 outside the ledger's tracked path roots (`src`/`tests` here); the default
 summary reports those as `added_outside_scope`. `result.files` reports
 changed/added/deleted counts by category and SHA-256 hashes for changed
-data/build files such as `src/catalog/models.json` and `Cargo.toml`.
+data/build files such as `src/catalog/models.json` and `Cargo.toml`, scoped to
+the same include/exclude paths. For discovery-only languages (TypeScript,
+JavaScript, Ruby, C#), changed declarations are detected by per-declaration
+source SHA-256 fingerprints (`old_content_sha256`/`new_content_sha256`) in the
+vendor snapshots, because those adapters do not extract typed signatures.
 To compare saved snapshots instead:
 
 ```sh

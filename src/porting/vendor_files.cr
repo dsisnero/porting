@@ -14,8 +14,10 @@ module Porting::App::VendorFiles
   TEST_SEGMENTS   = {"cassettes", "fixtures", "testdata", "tests", "spec", "benches", "examples"}
 
   def report(repo_root : String, source_relative : String, from_ref : String, to_ref : String,
+             includes : Array(String) = [] of String, excludes : Array(String) = [] of String,
              sample_limit : Int32 = 20) : JSON::Any
     changes = diff_changes(repo_root, source_relative, from_ref, to_ref)
+      .select { |change| in_scope?(change.path, includes, excludes) }
     counts = Hash(String, Int32).new(0)
     statuses = Hash(String, Int32).new(0)
     changes.each do |change|
@@ -92,6 +94,21 @@ module Porting::App::VendorFiles
       end
     end
     changes
+  end
+
+  private def self.in_scope?(path : String, includes : Array(String), excludes : Array(String)) : Bool
+    return false if excludes.any? { |pattern| path_matches?(pattern, path) }
+    return true if includes.empty?
+
+    includes.any? { |pattern| path_matches?(pattern, path) }
+  end
+
+  private def self.path_matches?(pattern : String, path : String) : Bool
+    return true if pattern == "."
+    return true if path == pattern
+    return true if path.starts_with?(pattern.ends_with?("/") ? pattern : "#{pattern}/")
+
+    File.match?(pattern, path)
   end
 
   private def self.change(code : String, path : String, source_relative : String,

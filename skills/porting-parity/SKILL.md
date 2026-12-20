@@ -403,11 +403,15 @@ the upstream revision.
 
    It snapshots each ref in a temporary worktree and never touches the checkout;
    `--out DIR` keeps both snapshots plus the report and file-change summary.
-   `--from` defaults to the ledger's recorded baseline revision. With saved
-   snapshots, use `vendor-report --old <old> --new <new>`. Added declarations
-   outside the ledger's tracked path roots are counted as `added_outside_scope`
-   unless `--include-untracked` is passed; `files.data_files` lists changed
-   data/build files with old/new SHA-256 hashes.
+   `--from` defaults to the ledger's recorded baseline revision, and the
+   configured native source scope is inherited when include/exclude flags are
+   omitted. With saved snapshots, use `vendor-report --old <old> --new <new>`.
+   Added declarations outside the ledger's tracked path roots are counted as
+   `added_outside_scope` unless `--include-untracked` is passed;
+   `files.data_files` lists changed data/build files with old/new SHA-256
+   hashes. Discovery-only languages use per-declaration source content
+   fingerprints (`old_content_sha256`/`new_content_sha256`) so modified C#/Ruby/
+   TS/JS declarations still appear as `changed`.
 
    Add `--emit-refresh DIR` to write the refresh artifacts: curated old/new
    manifests (the old manifest reuses the SQLite store's exact active manifest

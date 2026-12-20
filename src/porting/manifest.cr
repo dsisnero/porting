@@ -8,14 +8,16 @@ require "./catalog"
 module Porting::App::Manifest
   extend self
 
-  record Item, id : String, kind : String, name : String
+  record Item, id : String, kind : String, name : String, content_sha256 : String? = nil
 
   private record TypedItem, item : Item, file : String, short_name : String,
     signature : String?, declaration_id : String?, occurrence_id : String?
 
-  def items(data : JSON::Any, scope : String, include_tests : Bool, kinds : Set(String)) : Array(Item)
+  def items(data : JSON::Any, scope : String, include_tests : Bool, kinds : Set(String),
+            fingerprint_root : String? = nil) : Array(Item)
     seen = Set(String).new
     result = [] of Item
+    contents = {} of String => String
     each_item(data) do |raw|
       item_scope = raw["scope"]?.try(&.as_s?)
       next unless item_scope == scope || (include_tests && item_scope == "test")
@@ -26,7 +28,8 @@ module Porting::App::Manifest
       name = raw["name"]?.try(&.as_s?) || next
       identifier = Catalog.id(file, kind, name)
       next unless seen.add?(identifier)
-      result << Item.new(identifier, kind, name)
+      content_sha = fingerprint_root.try { |root| declaration_fingerprint(root, file, raw, contents) }
+      result << Item.new(identifier, kind, name, content_sha)
     end
     result.sort_by!(&.id)
   end
@@ -97,6 +100,9 @@ module Porting::App::Manifest
                 json.field "file", item.id.split("::", 2).first
                 json.field "qualified_name", item.name
                 json.field "signature", nil
+                if sha = item.content_sha256
+                  json.field "content_sha256", sha
+                end
               end
             end
           end
@@ -189,6 +195,9 @@ module Porting::App::Manifest
                 json.field "file", item.id.split("::", 2).first
                 json.field "qualified_name" { json.null }
                 json.field "signature" { json.null }
+                if sha = item.content_sha256
+                  json.field "content_sha256", sha
+                end
               end
             end
           end
@@ -196,6 +205,25 @@ module Porting::App::Manifest
         json.field "contains", [] of String
       end
     end)
+  end
+
+  private def self.declaration_fingerprint(root : String, file : String, raw : JSON::Any,
+                                           contents : Hash(String, String)) : String?
+    span = raw["span"]?.try(&.as_h?) || return
+    start_byte = span["start_byte"]?.try(&.as_i64?) || return
+    end_byte = span["end_byte"]?.try(&.as_i64?) || return
+    content = contents.fetch(file) do
+      loaded = begin
+        File.read(File.join(root, file))
+      rescue IO::Error
+        ""
+      end
+      contents[file] = loaded
+    end
+    bytes = content.to_slice
+    return if start_byte < 0 || end_byte < start_byte || end_byte > bytes.size
+
+    Digest::SHA256.hexdigest(bytes[start_byte.to_i32, (end_byte - start_byte).to_i32])
   end
 
   def files(data : JSON::Any) : Array(JSON::Any)

@@ -239,6 +239,38 @@ describe "porting scope update" do
   end
 end
 
+describe "manifest discovery fingerprints" do
+  it "records per-declaration content hashes when requested for vendor snapshots" do
+    directory = File.tempname("porting-discovery-fingerprint-spec")
+    begin
+      Dir.mkdir_p(directory)
+      File.write(File.join(directory, "sample.cs"), "public void Run() {}\n")
+      data = JSON.parse({
+        items: [{
+          id:    "sample.cs::method::Run",
+          kind:  "method",
+          scope: "source",
+          name:  "Run",
+          file:  "sample.cs",
+          span:  {start_byte: 0, end_byte: 20},
+        }],
+      }.to_json)
+      kinds = Set{"method"}
+      plain = Porting::App::Manifest.items(data, "source", false, kinds)
+      plain.first.content_sha256.should be_nil
+      fingerprinted = Porting::App::Manifest.items(data, "source", false, kinds, directory)
+      expected = Digest::SHA256.hexdigest("public void Run() {}")
+      fingerprinted.first.content_sha256.should eq(expected)
+      snapshot = Porting::App::Manifest.discovery_snapshot(fingerprinted)
+      snapshot["entities"].as_a.first["content_sha256"].as_s.should eq(expected)
+      unprefixed = Porting::App::Manifest.discovery_snapshot(plain)
+      unprefixed["entities"].as_a.first.as_h.has_key?("content_sha256").should be_false
+    ensure
+      FileUtils.rm_rf(directory)
+    end
+  end
+end
+
 {% if flag?(:porting_native) && flag?(:porting_sqlite) %}
   describe "native audit and reconciliation regressions" do
     it "fails closed on source syntax errors without publishing a partial baseline" do

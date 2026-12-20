@@ -10,6 +10,7 @@ module Porting::App::StaleReport
 
   private record Row, id : String, kind : String?, priority : Int32,
     recorded_status : String?, old_signature : String?, new_signature : String?,
+    old_content_sha256 : String?, new_content_sha256 : String?,
     old_id : String?, reasons : Array(String), references : Array(JSON::Any),
     ledger_row : JSON::Any?, policy_configured : Bool, verification_configured : Bool,
     evidence : String?
@@ -48,6 +49,7 @@ module Porting::App::StaleReport
     reasons = entry["reasons"]?.try(&.as_a?).try { |values| values.compact_map(&.as_s?) } || [] of String
     Row.new(id, kind, priority, recorded_status,
       entry["old_signature"]?.try(&.as_s?), entry["new_signature"]?.try(&.as_s?),
+      entry["old_content_sha256"]?.try(&.as_s?), entry["new_content_sha256"]?.try(&.as_s?),
       entry["old_id"]?.try(&.as_s?), reasons, references,
       ledger_row, context.policies.includes?(id), context.verification_configured,
       context.certificates[id]?)
@@ -112,6 +114,8 @@ module Porting::App::StaleReport
       json.field "recorded_status", unit.recorded_status
       json.field "old_signature", unit.old_signature
       json.field "new_signature", unit.new_signature
+      json.field "old_content_sha256", unit.old_content_sha256
+      json.field "new_content_sha256", unit.new_content_sha256
       json.field "old_id", unit.old_id
       json.field "reasons", unit.reasons
       json.field "references", unit.references
@@ -168,6 +172,8 @@ module Porting::App::StaleReport
     validate_optional_string(entry, "kind", index)
     validate_optional_string(entry, "old_signature", index)
     validate_optional_string(entry, "new_signature", index)
+    validate_optional_string(entry, "old_content_sha256", index)
+    validate_optional_string(entry, "new_content_sha256", index)
     validate_optional_string(entry, "old_id", index)
     validate_reasons(entry, index)
     validate_references(entry, index)

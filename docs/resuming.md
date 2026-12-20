@@ -122,6 +122,20 @@ shard.
   mappings published without losing `ported` decisions, 366 changed vendor
   files / 207 source / 153 tests with `models.json` hash drift visible,
   retire-only publish still passes, and the v0.48.0-rc.2 audit remains green.
+- Vendor tracking verified against `openapi_cr`/C# in
+  `temp/openapi-cr-kiota-verify/` (scratch copy; `../openapi_cr` untouched):
+  `vendor-diff` from `eb0666c` (v1.32.2) to latest `7e54825` with the configured
+  `src/Kiota.Builder` scope found 96 changed files, 260 changed declarations
+  (via discovery content fingerprints; typed signatures are absent for C#),
+  224 added, 10 retired, and 0 mis-scoped files. The fixes it prompted:
+  `vendor-diff`/file summary inherit configured native source scope and
+  `Manifest.discovery_snapshot` records `content_sha256` for discovery-only
+  vendor snapshots. A fresh refresh-enabled store (`state/project-refresh`)
+  matched the emitted proposal (2,285 survivors, 224 additions, 10
+  retirements), published the retire-only migrate request with 0 mappings and
+  empty `new_id` at revision 1, and exposed 2,509 active rows; audit against the
+  latest kiota commit is green (2,509 discovered, 0 errors). `stale` correctly
+  reports 0 because the changed rows are mostly untracked `missing` entries.
 - crig adopted v0.47.2 through this workflow: 3,517 ledger rows, audit green,
   106 upstream signature changes queued for the next port batch. Its plan
   record is `crig/plans/parity/next/v0472-repin.md`.
