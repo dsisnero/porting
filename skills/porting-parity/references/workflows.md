@@ -230,11 +230,25 @@ for profile and policy records.
 ## Vendor baseline changes
 
 1. Keep the current export at `plans/inventory/<language>_baseline.prev.json`.
+
 2. Move the vendor pin.
+
 3. Run `baseline` again. Every row starts `missing`; it is a manifest,
    not a ledger update.
+
 4. Configure `workflow.refresh.old_manifest` and `new_manifest` as
-   `{"path", "sha256"}` artifacts and run `refresh`.
+   `{"path", "sha256"}` artifacts and run `refresh`. When `vendor-diff
+   --emit-refresh DIR` produced the artifacts, apply the generated refresh and
+   planning scope with:
+
+   ```bash
+   "$PORTING_BIN" scope --config porting.json --from DIR --dry-run
+   "$PORTING_BIN" scope --config porting.json --from DIR
+   ```
+
+   `--scope FILE` and `--refresh FILE` apply explicit artifacts instead. The
+   command writes the config atomically and preserves other workflow fields.
+
 5. Review the proposal. Apply the identity changes with `migrate`:
 
 ```json
@@ -255,6 +269,20 @@ for profile and policy records.
 `refresh` and `migrate` require the SQLite backend and a store initialized with
 reviewed migration. Never append rows across baselines; keep one manifest per
 release and retire rows through a reviewed proposal.
+
+After a re-pin, turn `stale-completion.json` into a worklist joined with the
+live ledger and verification configuration:
+
+```bash
+"$PORTING_BIN" stale --config porting.json \
+  --file <stale-completion.json> [--limit N]
+```
+
+The result reports pending rows, non-work rows, missing ledger identities,
+per-row references, old/new signatures, whether the verification profile and
+completion policy are configured, and action hints. A stale row keeps its
+recorded status until its port is updated and evidence is re-verified; do not
+demote `ported` with ordinary `update`.
 
 ## Exit status
 

@@ -232,7 +232,20 @@ upstream) and `added` (new declaration outside the ledger).
 block, the proposal, the curated scope, a `migrate-request.json` template and
 `stale-completion.json`. Rows whose upstream declaration changed keep their
 recorded status until re-verified — ordinary `update` cannot replace `ported` —
-so `stale-completion.json` is the re-verification list.
+so `stale-completion.json` is the re-verification list. Each stale row records
+its kind, priority, reasons, source path, old/new signature and ledger
+references.
+
+`porting stale --config porting.json --file stale-completion.json` joins that
+list with the live ledger and configured verification profile/policies. It
+reports pending rows, non-work rows, missing ledger identities, action hints and
+the target references for each changed declaration; `--limit N` truncates the
+returned rows.
+
+`porting scope --config porting.json --from DIR` updates the config's
+`workflow.refresh` block and `workflow.planning.scope` from an emitted refresh
+directory (`refresh.json` and `scope.json`). Use `--scope FILE --refresh FILE`
+to apply them explicitly, or `--dry-run` to inspect the validation result.
 
 `baseline`, `audit` and `reconcile --typed` need native discovery and a grammar
 bundle. Release archives include the pinned bundle under `grammars/` next to the

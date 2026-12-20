@@ -57,6 +57,158 @@ describe "app validation regressions" do
   end
 end
 
+describe "porting stale completion runner" do
+  it "joins stale rows with the ledger, policies and verification configuration" do
+    directory = File.tempname("porting-stale-spec")
+    begin
+      project = File.join(directory, "project")
+      Dir.mkdir_p(File.join(project, "plans", "inventory"))
+      ledger = File.join(project, "plans", "inventory", "ledger.json")
+      a = "src/a.rs::function::changed"
+      b = "src/b.rs::function::partial"
+      c = "src/c.rs::function::skipped"
+      File.write(ledger, {
+        schema_version: 1,
+        kinds:          ["function"],
+        rows:           [
+          {id: a, subject: {kind: "function", name: "changed"}, decision: {recorded_status: "ported"},
+           references: [{role: "implementation", locator: "src/a.cr", scheme: "path"}]},
+          {id: b, subject: {kind: "function", name: "partial"}, decision: {recorded_status: "partial"},
+           references: [] of String},
+          {id: c, subject: {kind: "function", name: "skipped"},
+           decision: {recorded_status: "skipped", notes: "not needed"}, references: [] of String},
+        ],
+      }.to_json)
+      config = File.join(project, "porting.json")
+      File.write(config, {
+        version:     1,
+        source_root: ".",
+        target_root: ".",
+        inventory:   {format: "json", path: "plans/inventory/ledger.json"},
+        workflow:    {
+          verification: {receipts: "receipts", work_directory: "work", profile: {id: "suite"}},
+          policies:     [{id: a}],
+        },
+      }.to_json)
+      stale = File.join(project, "stale-completion.json")
+      File.write(stale, {
+        count: 3,
+        rows:  [
+          {id: c, recorded_status: "skipped"},
+          {id: b, recorded_status: "partial", old_signature: "(a: i32)", new_signature: "(a: i64)"},
+          {id: a, recorded_status: "ported", old_signature: "(a: i32)", new_signature: "(a: i64)",
+           reasons: ["signature changed"]},
+        ],
+      }.to_json)
+
+      status, stdout, stderr = AppRegression.run(project, "stale", "--file", stale)
+      status.should eq(0), stderr
+      stderr.should be_empty
+      result = JSON.parse(stdout)["result"]
+      result["count"].as_i.should eq(3)
+      result["pending"].as_i.should eq(2)
+      result["verification_configured"].as_bool.should be_true
+      result["verification_profile"].as_s.should eq("suite")
+      result["policies_configured"].as_i.should eq(1)
+      result["by_priority"].as_h["0"].as_i.should eq(1)
+      result["by_priority"].as_h["1"].as_i.should eq(1)
+      result["by_kind"].as_h["function"].as_i.should eq(3)
+      rows = result["rows"].as_a
+      rows.map(&.["id"].as_s).should eq([a, b, c])
+      rows[0]["state"].as_s.should eq("pending")
+      rows[0]["in_ledger"].as_bool.should be_true
+      rows[0]["policy_configured"].as_bool.should be_true
+      rows[0]["verification_configured"].as_bool.should be_true
+      rows[0]["old_signature"].as_s.should eq("(a: i32)")
+      rows[0]["new_signature"].as_s.should eq("(a: i64)")
+      rows[0]["reasons"].as_a.map(&.as_s).should eq(["signature changed"])
+      rows[0]["references"].as_a.first["locator"].as_s.should eq("src/a.cr")
+      rows[0]["actions"].as_a.map(&.as_s).should eq(["port-and-reverify"])
+      rows[1]["policy_configured"].as_bool.should be_false
+      rows[1]["actions"].as_a.map(&.as_s).should eq(["port-and-reverify", "configure-policy"])
+      rows[2]["state"].as_s.should eq("non_work")
+      rows[2]["actions"].as_a.should be_empty
+
+      status, stdout, _stderr = AppRegression.run(project, "stale", "--file", stale, "--limit", "1")
+      status.should eq(0)
+      limited = JSON.parse(stdout)["result"]
+      limited["count"].as_i.should eq(3)
+      limited["rows"].as_a.size.should eq(1)
+
+      File.write(stale, "{}")
+      status, stdout, stderr = AppRegression.run(project, "stale", "--file", stale)
+      status.should eq(2)
+      stdout.should be_empty
+      JSON.parse(stderr)["error"]["code"].as_s.should eq("invalid_stale")
+    ensure
+      FileUtils.rm_rf(directory)
+    end
+  end
+end
+
+describe "porting scope update" do
+  it "updates workflow planning scope and refresh from emitted artifacts" do
+    directory = File.tempname("porting-scope-update-spec")
+    begin
+      project = File.join(directory, "project")
+      Dir.mkdir_p(File.join(project, "refresh"))
+      config = File.join(project, "porting.json")
+      File.write(config, {
+        version:     1,
+        source_root: ".",
+        target_root: ".",
+        inventory:   {format: "json", path: "ledger.json"},
+        workflow:    {planning: {scope: ["old::function::Old"]}},
+      }.to_json)
+      scope = File.join(project, "refresh", "scope.json")
+      File.write(scope, ["b::function::B", "a::function::A", "a::function::A"].to_json)
+      refresh = File.join(project, "refresh", "refresh.json")
+      refresh_doc = {
+        workflow: {
+          refresh: {
+            old_manifest: {path: "old.json", sha256: "a" * 64},
+            new_manifest: {path: "new.json", sha256: "b" * 64},
+          },
+        },
+      }
+      File.write(refresh, refresh_doc.to_json)
+      original = File.read(config)
+
+      status, stdout, stderr = AppRegression.run(project, "scope", "--from", File.dirname(scope), "--dry-run")
+      status.should eq(0), stderr
+      dry = JSON.parse(stdout)["result"]
+      dry["dry_run"].as_bool.should be_true
+      dry["changed"].as_bool.should be_true
+      dry["scope_count"].as_i.should eq(2)
+      dry["refresh_updated"].as_bool.should be_true
+      File.read(config).should eq(original)
+
+      status, stdout, stderr = AppRegression.run(project, "scope", "--from", File.dirname(scope))
+      status.should eq(0), stderr
+      result = JSON.parse(stdout)["result"]
+      result["changed"].as_bool.should be_true
+      result["dry_run"].as_bool.should be_false
+      updated = JSON.parse(File.read(config))
+      updated["source_root"].as_s.should eq(".")
+      updated["inventory"]["path"].as_s.should eq("ledger.json")
+      updated["workflow"]["planning"]["scope"].as_a.map(&.as_s).should eq(["a::function::A", "b::function::B"])
+      updated["workflow"]["refresh"].should eq(JSON.parse(refresh_doc.to_json)["workflow"]["refresh"])
+
+      status, stdout, stderr = AppRegression.run(project, "scope", "--from", File.dirname(scope))
+      status.should eq(0), stderr
+      JSON.parse(stdout)["result"]["changed"].as_bool.should be_false
+
+      File.write(scope, "[]")
+      status, stdout, stderr = AppRegression.run(project, "scope", "--scope", scope)
+      status.should eq(2)
+      stdout.should be_empty
+      JSON.parse(stderr)["error"]["code"].as_s.should eq("invalid_scope")
+    ensure
+      FileUtils.rm_rf(directory)
+    end
+  end
+end
+
 {% if flag?(:porting_native) && flag?(:porting_sqlite) %}
   describe "native audit and reconciliation regressions" do
     it "fails closed on source syntax errors without publishing a partial baseline" do

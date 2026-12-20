@@ -698,8 +698,11 @@ end
           Dir.mkdir_p(File.join(project, "plans", "inventory"))
           File.write(File.join(project, "plans", "inventory", "ledger.json"), {
             schema_version: 1,
-            kinds:          ["function"],
-            rows:           [
+            baseline:       {source_revision: "v1", source_manifest_sha256: "a" * 64,
+                       parser_mode: "tree-sitter", parser_version: "1", tool: "porting", tool_version: "1"},
+            scope: {include_paths: ["."], exclude_patterns: [] of String},
+            kinds: ["function"],
+            rows:  [
               {id: "lib.go::function::Add", subject: {kind: "function", name: "Add"},
                decision: {recorded_status: "ported"}, references: [] of String},
               {id: "lib.go::function::Gone", subject: {kind: "function", name: "Gone"},
@@ -730,6 +733,31 @@ end
           result["added"].as_i.should eq(1)
           result["units"].as_a.map { |unit| unit["change"].as_s }
             .should eq(["changed", "moved", "retired", "added"])
+
+          refresh_dir = File.join(project, "refresh")
+          status, stdout, stderr = run_porting(
+            ["vendor-diff", "--config", config, "--language", "go",
+             "--from", from.to_s.strip, "--to", to.to_s.strip, "--emit-refresh", refresh_dir],
+            chdir: project,
+          )
+          status.should eq(0), stderr
+          stale = JSON.parse(File.read(File.join(refresh_dir, "stale-completion.json")))
+          stale["version"].as_i.should eq(1)
+          stale["count"].as_i.should eq(1)
+          stale["rows"].as_a.size.should eq(1)
+          row = stale["rows"].as_a.first
+          row["id"].as_s.should eq("lib.go::function::Add")
+          row["kind"].as_s.should eq("function")
+          row["priority"].as_i.should eq(0)
+          row["change"].as_s.should eq("changed")
+          row["source_path"].as_s.should eq("lib.go")
+          row["recorded_status"].as_s.should eq("ported")
+          row["old_signature"].raw.nil?.should be_false
+          row["new_signature"].raw.nil?.should be_false
+          row["reasons"].as_a.map(&.as_s).should contain("signature changed")
+          row["references"].as_a.should be_empty
+          stale["by_kind"].as_h["function"].as_i.should eq(1)
+          stale["by_priority"].as_h["0"].as_i.should eq(1)
 
           status_output.to_s.should be_empty
         ensure

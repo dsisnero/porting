@@ -407,20 +407,25 @@ the upstream revision.
 
    Add `--emit-refresh DIR` to write the refresh artifacts: curated old/new
    manifests, `refresh.json`, `proposal.json`, `scope.json`,
-   `migrate-request.json` and `stale-completion.json`. Then merge the
-   `workflow.refresh` block into the config, re-initialize the store with
-   `reviewed_migration` and `completion` using the emitted old manifest as the
-   seed, run `refresh`, fill the reviewer and basis in `migrate-request.json`,
-   and apply `migrate` after a dry run. Set `planning.scope` from `scope.json`,
-   export the new seed and regenerate discovery. Rows in
-   `stale-completion.json` keep `ported` (ordinary `update` cannot replace it);
-   port the change in `src/` and re-verify.
+   `migrate-request.json` and `stale-completion.json`. Apply the generated
+   refresh and planning scope with
+   `"$PORTING_BIN" scope --config porting.json --from DIR` (use `--dry-run`
+   first; `--scope`/`--refresh` apply explicit files), re-initialize the store
+   with `reviewed_migration` and `completion` using the emitted old manifest as
+   the seed, run `refresh`, fill the reviewer and basis in
+   `migrate-request.json`, and apply `migrate` after a dry run. Export the new
+   seed and regenerate discovery. Rows in `stale-completion.json` keep `ported`
+   (ordinary `update` cannot replace it); port the change in `src/` and
+   re-verify.
 
    `changed` rows are declarations whose signature moved; a `ported` row there
    needs the change ported and re-verified (priority 0). `moved` rows pair a
    retirement with an addition of the same kind and name (a file or module
    move). `retired` rows should be retired; `added` rows are scope decisions.
    Re-verify changed rows rather than trusting the old completion evidence.
+   Use `"$PORTING_BIN" stale --config porting.json --file <stale-completion.json>`
+   to join the stale list with the ledger, target references, verification
+   profile and policies into an actionable worklist with action hints.
 
 5. Configure the two pinned manifests and run `refresh`.
 
@@ -472,7 +477,7 @@ A chunk is done when:
 | `missing_signature` | the target extractor lacks the signature; keep `partial` and note it |
 | `invalid_scope` | rerun `reconcile --typed` to write a non-empty planning scope |
 | `completion_rejected` | re-verify; source or target inputs changed after the receipt |
-| stale rows after a bump | run `refresh` and `migrate` |
+| stale rows after a bump | run `refresh` and `migrate`, then `stale --file stale-completion.json` |
 | audit fails after shards or vendor trees appear | declare `workflow.planning.scope`; audit then requires rows only for scoped symbols |
 | target shard fails to compile after `shards update` | fix the shard upstream and pin its fixed tag; do not downgrade the port |
 | Chiasmus server has no new binary | rebuild only for version parity; search/read_symbol/map already work |

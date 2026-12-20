@@ -12,6 +12,7 @@ require "./audit"
 require "./ledger_import"
 require "./vendor_report"
 require "./vendor_refresh"
+require "./stale_report"
 require "./worklist"
 
 # App-level CLI for the parity workflow. It delegates every engine command to
@@ -27,6 +28,13 @@ module Porting::App
     getter flags = Set(String).new
     getter lists = Hash(String, Array(String)).new { |hash, key| hash[key] = [] of String }
   end
+
+  private record ScopePaths, scope : String, refresh : String?
+
+  private APP_COMMANDS = Set{
+    "baseline", "export", "audit", "import", "worklist", "stale", "scope",
+    "vendor-report", "vendor-diff",
+  }
 
   def self.run(args : Array(String), output : IO = STDOUT, error : IO = STDERR, *, program_name : String = "porting") : Int32
     command = args.first?
@@ -55,31 +63,29 @@ module Porting::App
   end
 
   private def self.dispatch(command : String?, args : Array(String), output : IO, error : IO, program_name : String) : Int32
+    return capabilities(args, output, error, program_name) if command == "capabilities"
+    if command == "reconcile"
+      return args.includes?("--typed") ? typed_reconcile(args.skip(1), output) : delegate(args, output, error, program_name)
+    end
+    if command && APP_COMMANDS.includes?(command)
+      return dispatch_app(command, args.skip(1), output)
+    end
+
+    delegate(args, output, error, program_name)
+  end
+
+  private def self.dispatch_app(command : String, args : Array(String), output : IO) : Int32
     case command
-    when "capabilities"
-      capabilities(args, output, error, program_name)
-    when "baseline"
-      baseline(args.skip(1), output)
-    when "export"
-      export(args.skip(1), output)
-    when "audit"
-      audit(args.skip(1), output)
-    when "import"
-      import_ledger(args.skip(1), output)
-    when "worklist"
-      worklist(args.skip(1), output)
-    when "vendor-report"
-      vendor_report(args.skip(1), output)
-    when "vendor-diff"
-      vendor_diff(args.skip(1), output)
-    when "reconcile"
-      if args.includes?("--typed")
-        typed_reconcile(args.skip(1), output)
-      else
-        delegate(args, output, error, program_name)
-      end
-    else
-      delegate(args, output, error, program_name)
+    when "baseline"      then baseline(args, output)
+    when "export"        then export(args, output)
+    when "audit"         then audit(args, output)
+    when "import"        then import_ledger(args, output)
+    when "worklist"      then worklist(args, output)
+    when "stale"         then stale(args, output)
+    when "scope"         then scope_update(args, output)
+    when "vendor-report" then vendor_report(args, output)
+    when "vendor-diff"   then vendor_diff(args, output)
+    else                      raise Porting::CLI::CommandError.new("usage_error", "Unknown command #{command.inspect}", 2)
     end
   end
 
@@ -125,6 +131,8 @@ module Porting::App
     commands << "export"
     commands << "import"
     commands << "worklist"
+    commands << "stale"
+    commands << "scope"
     commands << "vendor-report"
     commands << "vendor-diff" if native && sqlite
     commands.uniq!
@@ -380,6 +388,142 @@ module Porting::App
     0
   end
 
+  private def self.stale(args : Array(String), output : IO) : Int32
+    options = parse_options(
+      args,
+      values: %w(--config --file --limit),
+      flags: [] of String,
+      lists: [] of String,
+    )
+    config = load_config(options)
+    path = File.expand_path(required(options, "--file"))
+    ledger = Porting::CLI::InventoryRead.run(config, nil)
+    document = JSON.parse(ledger["document_json"]?.try(&.as_s?) ||
+                          raise Porting::CLI::CommandError.new("invalid_inventory", "Inventory returned no document", 1))
+    result = Porting::App::StaleReport.report(JSON.parse(File.read(path)), document, config.workflow)
+    if raw_limit = options.values["--limit"]?
+      limit = raw_limit.to_i?
+      raise Porting::CLI::CommandError.new("usage_error", "--limit must be a positive integer", 2) unless limit && limit > 0
+      result.as_h["rows"] = JSON.parse(result["rows"].as_a.first(limit).to_json)
+    end
+    result.as_h["file"] = JSON::Any.new(path)
+    emit_result(output, "stale", config, result)
+    0
+  end
+
+  private def self.scope_update(args : Array(String), output : IO) : Int32
+    options = parse_options(
+      args,
+      values: %w(--config --from --scope --refresh),
+      flags: %w(--dry-run),
+      lists: [] of String,
+    )
+    config_path = File.expand_path(required(options, "--config"))
+    config = Porting::CLI::Configuration.load(config_path)
+    paths = scope_paths(options)
+    original = File.read(config_path)
+    scope = read_scope_file(paths.scope)
+    updated = updated_scope_config(original, scope, paths.refresh)
+    dry_run = options.flags.includes?("--dry-run")
+    changed = updated != original
+    Publication.publish(config_path, original, {config_path => updated}) if changed && !dry_run
+    final_config = dry_run ? config : Porting::CLI::Configuration.load(config_path)
+    result = JSON.parse({
+      "path"            => config_path,
+      "scope"           => paths.scope,
+      "scope_count"     => scope.size,
+      "refresh"         => paths.refresh,
+      "refresh_updated" => !paths.refresh.nil?,
+      "dry_run"         => dry_run,
+      "changed"         => changed,
+    }.to_json)
+    emit_result(output, "scope", final_config, result)
+    0
+  end
+
+  private def self.scope_paths(options : Options) : ScopePaths
+    from = options.values["--from"]?
+    explicit_scope = options.values["--scope"]?
+    if from && explicit_scope
+      raise Porting::CLI::CommandError.new("usage_error", "Choose --from DIR or --scope FILE, not both", 2)
+    end
+    unless from || explicit_scope
+      raise Porting::CLI::CommandError.new("usage_error", "Expected --from DIR or --scope FILE", 2)
+    end
+    explicit_refresh = options.values["--refresh"]?.try { |path| File.expand_path(path) }
+    if from
+      directory = File.expand_path(from)
+      default_refresh = File.join(directory, "refresh.json")
+      refresh = explicit_refresh || (default_refresh if File.file?(default_refresh))
+      ScopePaths.new(File.join(directory, "scope.json"), refresh)
+    else
+      scope = explicit_scope.try { |path| File.expand_path(path) } ||
+              raise Porting::CLI::CommandError.new("usage_error", "Expected --scope FILE", 2)
+      ScopePaths.new(scope, explicit_refresh)
+    end
+  end
+
+  private def self.updated_scope_config(original : String, scope : Array(String), refresh_path : String?) : String
+    document = JSON.parse(original).as_h
+    workflow = document["workflow"]?.try(&.as_h?) || {} of String => JSON::Any
+    planning = workflow["planning"]?.try(&.as_h?) || {} of String => JSON::Any
+    planning["scope"] = JSON.parse(scope.to_json)
+    workflow["planning"] = JSON.parse(planning.to_json)
+    if path = refresh_path
+      workflow["refresh"] = refresh_section(path)
+    end
+    document["workflow"] = JSON.parse(workflow.to_json)
+    JSON.parse(document.to_json).to_pretty_json + "\n"
+  end
+
+  private def self.read_scope_file(path : String) : Array(String)
+    content = begin
+      File.read(path)
+    rescue error : IO::Error
+      raise Porting::CLI::CommandError.new("invalid_scope", "Could not read scope file #{path}: #{error.message}", 2)
+    end
+    document = begin
+      JSON.parse(content)
+    rescue error : JSON::ParseException
+      raise Porting::CLI::CommandError.new("invalid_scope", "Scope file is not JSON: #{path}", 2)
+    end
+    values = document.as_a? ||
+             raise Porting::CLI::CommandError.new("invalid_scope", "Scope file must be a JSON array of source ids: #{path}", 2)
+    result = string_scope(values, "planning scope", false)
+    result.uniq!
+    result.sort!
+    result
+  end
+
+  private def self.refresh_section(path : String) : JSON::Any
+    content = begin
+      File.read(path)
+    rescue error : IO::Error
+      raise Porting::CLI::CommandError.new("invalid_refresh", "Could not read refresh file #{path}: #{error.message}", 2)
+    end
+    document = begin
+      JSON.parse(content)
+    rescue error : JSON::ParseException
+      raise Porting::CLI::CommandError.new("invalid_refresh", "Refresh file is not JSON: #{path}", 2)
+    end
+    fields = document.as_h? ||
+             raise Porting::CLI::CommandError.new("invalid_refresh", "Refresh file must be an object: #{path}", 2)
+    refresh = fields["workflow"]?.try(&.as_h?).try(&.["refresh"]?) || fields["refresh"]?
+    section = refresh.try(&.as_h?) ||
+              raise Porting::CLI::CommandError.new("invalid_refresh", "Refresh file must contain workflow.refresh: #{path}", 2)
+    ["old_manifest", "new_manifest"].each do |key|
+      entry = section[key]?.try(&.as_h?) ||
+              raise Porting::CLI::CommandError.new("invalid_refresh", "workflow.refresh.#{key} must be an object", 2)
+      manifest_path = entry["path"]?.try(&.as_s?)
+      sha = entry["sha256"]?.try(&.as_s?)
+      if manifest_path.nil? || manifest_path.blank? || sha.nil? || !sha.matches?(/\A[0-9a-f]{64}\z/)
+        raise Porting::CLI::CommandError.new("invalid_refresh",
+          "workflow.refresh.#{key} requires path and a lowercase SHA-256", 2)
+      end
+    end
+    JSON.parse(section.to_json)
+  end
+
   # Materializes two git refs of the source tree, snapshots their typed
   # declarations and reports the ledger work the difference creates. The
   # source checkout is never modified: each ref is read through a temporary
@@ -604,18 +748,7 @@ module Porting::App
     end
 
     stale_path = File.join(directory, "stale-completion.json")
-    stale = units.select do |unit|
-      unit["change"]?.try(&.as_s?) == "changed" &&
-        unit["recorded_status"]?.try(&.as_s?).in?("ported", "partial")
-    end.map do |unit|
-      {
-        "id"              => unit["id"],
-        "recorded_status" => unit["recorded_status"],
-        "old_signature"   => unit["old_signature"],
-        "new_signature"   => unit["new_signature"],
-      }
-    end
-    File.write(stale_path, {"count" => stale.size, "rows" => stale}.to_pretty_json + "\n")
+    File.write(stale_path, stale_completion(units, old_document).to_pretty_json + "\n")
 
     JSON.parse({
       "dir"              => directory,
@@ -626,6 +759,54 @@ module Porting::App
       "old_sha256"       => old_sha,
       "new_sha256"       => new_sha,
       "proposal_sha256"  => proposal.sha256,
+    }.to_json)
+  end
+
+  private def self.stale_completion(units : Array(JSON::Any), old_document : JSON::Any) : JSON::Any
+    old_rows = Porting::App::VendorRefresh.rows(old_document)
+    stale = [] of JSON::Any
+    units.each do |unit|
+      next unless unit["change"]?.try(&.as_s?) == "changed"
+      next unless unit["recorded_status"]?.try(&.as_s?).in?("ported", "partial")
+
+      stale << stale_row(unit, old_rows)
+    end
+    by_kind = {} of String => Int32
+    by_priority = {} of Int32 => Int32
+    stale.each do |row|
+      fields = row.as_h
+      kind = fields["kind"]?.try(&.as_s?) || "unknown"
+      by_kind[kind] = (by_kind[kind]? || 0) + 1
+      priority = fields["priority"]?.try(&.as_i?) || 0
+      by_priority[priority] = (by_priority[priority]? || 0) + 1
+    end
+    JSON.parse({
+      "version"     => 1,
+      "count"       => stale.size,
+      "by_kind"     => by_kind.to_a.sort_by(&.[0]).to_h,
+      "by_priority" => by_priority.to_a.sort_by(&.[0]).map { |key, value| {key.to_s, value} }.to_h,
+      "rows"        => stale,
+    }.to_json)
+  end
+
+  private def self.stale_row(unit : JSON::Any, old_rows : Hash(String, JSON::Any)) : JSON::Any
+    id = unit["id"].as_s
+    ledger_row = old_rows[id]?
+    subject_kind = ledger_row.try { |item| item["subject"]?.try(&.as_h?).try(&.["kind"]?).try(&.as_s?) }
+    references = ledger_row.try { |item| item["references"]?.try(&.as_a?) } || [] of JSON::Any
+    priority = unit["priority"]?.try(&.as_i?) || (unit["recorded_status"]?.try(&.as_s?) == "partial" ? 1 : 0)
+    JSON.parse({
+      "id"              => id,
+      "kind"            => unit["kind"]?.try(&.as_s?) || subject_kind || id.split("::", 3)[1]?,
+      "priority"        => priority,
+      "change"          => "changed",
+      "source_path"     => id.split("::", 2).first,
+      "recorded_status" => unit["recorded_status"],
+      "old_signature"   => unit["old_signature"]?.try(&.as_s?) || "",
+      "new_signature"   => unit["new_signature"]?.try(&.as_s?) || "",
+      "old_id"          => unit["old_id"]?.try(&.as_s?),
+      "reasons"         => unit["reasons"]?.try(&.as_a?) || [] of JSON::Any,
+      "references"      => references,
     }.to_json)
   end
 
@@ -1048,13 +1229,15 @@ module Porting::App
                     [--status-map LEGACY=CANONICAL] [--ref-prefix PREFIX] [--expand-dir-refs]
                     [--import-map FILE] [--report FILE] [--require-complete] [--dry-run]
            #{program_name} worklist --config PATH [--report FILE] [--limit N]
+           #{program_name} stale --config PATH --file FILE [--limit N]
+           #{program_name} scope --config PATH (--from DIR | --scope FILE) [--refresh FILE] [--dry-run]
            #{program_name} vendor-report --config PATH --old FILE --new FILE [--limit N]
            #{program_name} vendor-diff --config PATH --language LANG [--from REF] [--to REF] [options]
            #{program_name} reconcile --typed --config PATH --source-language LANG [options]
 
-    Commands: baseline, audit, export, import, worklist, vendor-report, vendor-diff, discover, typed,
-              inventory, initialize, verify, check, update, complete, refresh, migrate,
-              reconcile, plan
+    Commands: baseline, audit, export, import, worklist, stale, scope, vendor-report, vendor-diff,
+              discover, typed, inventory, initialize, verify, check, update, complete, refresh,
+              migrate, reconcile, plan
     TEXT
   end
 end
