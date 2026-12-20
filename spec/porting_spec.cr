@@ -759,6 +759,26 @@ end
           stale["by_kind"].as_h["function"].as_i.should eq(1)
           stale["by_priority"].as_h["0"].as_i.should eq(1)
 
+          File.write(File.join(vendor, "lib.go"), "package demo\n")
+          File.delete(File.join(vendor, "moved.go"))
+          git.call(["add", "-A"])
+          git.call(["commit", "-q", "--no-verify", "-m", "vendor fixture v3"])
+          removed = IO::Memory.new
+          Process.run("git", ["-C", vendor, "rev-parse", "HEAD"], output: removed)
+          retire_dir = File.join(project, "retire-refresh")
+          status, stdout, stderr = run_porting(
+            ["vendor-diff", "--config", config, "--language", "go",
+             "--from", to.to_s.strip, "--to", removed.to_s.strip, "--emit-refresh", retire_dir],
+            chdir: project,
+          )
+          status.should eq(0), stderr
+          emitted = JSON.parse(stdout)["result"]["emit_refresh"]
+          emitted["migrate"].as_s.should eq(File.join(retire_dir, "migrate-request.json"))
+          request = JSON.parse(File.read(File.join(retire_dir, "migrate-request.json")))
+          request["old_id"].as_s.should eq("lib.go::function::Add")
+          request["new_id"].raw.should be_nil
+          request["mappings"].as_a.should be_empty
+
           status_output.to_s.should be_empty
         ensure
           FileUtils.rm_rf(directory)

@@ -413,8 +413,10 @@ the upstream revision.
    first; `--scope`/`--refresh` apply explicit files), re-initialize the store
    with `reviewed_migration` and `completion` using the emitted old manifest as
    the seed, run `refresh`, fill the reviewer and basis in
-   `migrate-request.json`, and apply `migrate` after a dry run. Export the new
-   seed and regenerate discovery. Rows in `stale-completion.json` keep `ported`
+   `migrate-request.json`, and apply `migrate` after a dry run. Retire-only
+   proposals (retirements with no correspondence) emit a request with
+   `new_id: null` and an empty `mappings` list. Export the new seed and
+   regenerate discovery. Rows in `stale-completion.json` keep `ported`
    (ordinary `update` cannot replace it); port the change in `src/` and
    re-verify.
 

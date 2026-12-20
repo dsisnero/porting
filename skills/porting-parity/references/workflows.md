@@ -268,7 +268,10 @@ for profile and policy records.
 
 `refresh` and `migrate` require the SQLite backend and a store initialized with
 reviewed migration. Never append rows across baselines; keep one manifest per
-release and retire rows through a reviewed proposal.
+release and retire rows through a reviewed proposal. A retire-only proposal
+(retirements with no correspondence) uses an empty `mappings` list and omits
+`new_id` (or sends `null`); `--emit-refresh` writes that request template when
+no unambiguous pair exists.
 
 After a re-pin, turn `stale-completion.json` into a worklist joined with the
 live ledger and verification configuration:

@@ -234,7 +234,9 @@ block, the proposal, the curated scope, a `migrate-request.json` template and
 recorded status until re-verified — ordinary `update` cannot replace `ported` —
 so `stale-completion.json` is the re-verification list. Each stale row records
 its kind, priority, reasons, source path, old/new signature and ledger
-references.
+references. When the proposal has no unambiguous correspondence but does have
+retirements, the emitted `migrate-request.json` is retire-only: `old_id` is the
+first retired ID, `new_id` is `null`, and `mappings` is empty.
 
 `porting stale --config porting.json --file stale-completion.json` joins that
 list with the live ledger and configured verification profile/policies. It

@@ -728,23 +728,9 @@ module Porting::App
       {"proposal_sha256" => proposal.sha256, "proposal" => JSON.parse(proposal.to_json)}.to_json + "\n")
 
     migrate_path = nil
-    pairs = proposal.correspondences.reject(&.ambiguous?).map { |pair| {pair.old_id, pair.new_id} }
-    unless pairs.empty?
-      mappings = pairs.sort_by(&.[0]).map { |old_id, new_id| {"old_id" => old_id, "new_id" => new_id} }
-      request = {
-        "version"           => 1,
-        "old_id"            => pairs.first[0],
-        "new_id"            => pairs.first[1],
-        "proposal_sha256"   => proposal.sha256,
-        "reviewer"          => "",
-        "basis"             => "",
-        "mappings"          => mappings,
-        "expected_revision" => revision,
-        "operation_id"      => "vendor-refresh-#{proposal.sha256[0, 12]}",
-        "dry_run"           => true,
-      }
+    if request = migrate_request(proposal, revision)
       migrate_path = File.join(directory, "migrate-request.json")
-      File.write(migrate_path, JSON.parse(request.to_json).to_pretty_json + "\n")
+      File.write(migrate_path, request.to_pretty_json + "\n")
     end
 
     stale_path = File.join(directory, "stale-completion.json")
@@ -759,6 +745,31 @@ module Porting::App
       "old_sha256"       => old_sha,
       "new_sha256"       => new_sha,
       "proposal_sha256"  => proposal.sha256,
+    }.to_json)
+  end
+
+  private def self.migrate_request(proposal : Porting::BaselineRefresh::Proposal, revision : JSON::Any) : JSON::Any?
+    pairs = proposal.correspondences.reject(&.ambiguous?).map { |pair| {pair.old_id, pair.new_id} }
+    return nil if pairs.empty? && proposal.retirements.empty?
+
+    mappings = if pairs.empty?
+                 [] of JSON::Any
+               else
+                 JSON.parse(pairs.sort_by(&.[0]).map { |old_id, new_id| {"old_id" => old_id, "new_id" => new_id} }.to_json).as_a
+               end
+    old_id = pairs.empty? ? proposal.retirements.first : pairs.first[0]
+    new_id = pairs.empty? ? nil : pairs.first[1]
+    JSON.parse({
+      "version"           => 1,
+      "old_id"            => old_id,
+      "new_id"            => new_id,
+      "proposal_sha256"   => proposal.sha256,
+      "reviewer"          => "",
+      "basis"             => "",
+      "mappings"          => mappings,
+      "expected_revision" => revision,
+      "operation_id"      => "vendor-refresh-#{proposal.sha256[0, 12]}",
+      "dry_run"           => true,
     }.to_json)
   end
 

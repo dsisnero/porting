@@ -89,11 +89,14 @@ shard.
   `--emit-refresh` (curated manifests, proposal, migrate template, stale
   completions) are implemented and covered by specs.
 - Vendor-bump ergonomics (2026-12-20): `--emit-refresh` writes richer stale rows
-  (kind, priority, reasons, source path, old/new signatures, references);
-  `porting stale --config ... --file ...` joins them with the ledger,
-  verification profile and policies into actionable work units; `porting scope
-  --config ... --from DIR` applies generated `workflow.refresh` and
-  `workflow.planning.scope` atomically (`--dry-run` previews).
+  (kind, priority, reasons, source path, old/new signatures, references) and
+  retire-only `migrate-request.json` templates (`new_id: null`, empty
+  `mappings`); `porting stale --config ... --file ...` joins stale rows with
+  the ledger, verification profile and policies into actionable work units;
+  `porting scope --config ... --from DIR` applies generated
+  `workflow.refresh` and `workflow.planning.scope` atomically (`--dry-run`
+  previews). Engine support for nil `new_id`/empty mapping retire-only
+  migrations is Chiasmus `4b111a5` (pinned from `8fdbedb`).
 - crig adopted v0.47.2 through this workflow: 3,517 ledger rows, audit green,
   106 upstream signature changes queued for the next port batch. Its plan
   record is `crig/plans/parity/next/v0472-repin.md`.
@@ -273,8 +276,6 @@ generated plan experiment is on `experiment/plan-doc` in both repositories
    into this skill (see **Port behavior**), add **Navigate with chiasmus**, then
    retire that skill and fix references in `chiasmus/AGENTS.md`, `crig`, `huh`
    and the Forge skills. Forge `v1.14.0` already routes parity work here.
-5. Finish retire-only proposal handling for vendor bumps (a diff with only
-   retirements and no correspondence currently has no `migrate` review path).
 
 ## 2. Confirm the working tree
 
