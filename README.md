@@ -230,7 +230,9 @@ upstream) and `added` (new declaration outside the ledger).
 
 `--emit-refresh DIR` writes the old/new manifests, the `workflow.refresh`
 block, the proposal, the curated scope, a `migrate-request.json` template and
-`stale-completion.json`. Rows whose upstream declaration changed keep their
+`stale-completion.json`. For a refresh-enabled SQLite ledger, the old manifest
+reuses the store's exact active manifest bytes so its pinned fingerprint
+matches `refresh`. Rows whose upstream declaration changed keep their
 recorded status until re-verified — ordinary `update` cannot replace `ported` —
 so `stale-completion.json` is the re-verification list. Each stale row records
 its kind, priority, reasons, source path, old/new signature and ledger

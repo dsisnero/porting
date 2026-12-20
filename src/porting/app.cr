@@ -5,6 +5,9 @@ require "./publication"
 
 require "chiasmus/porting"
 require "chiasmus/porting/cli"
+{% if flag?(:porting_sqlite) %}
+  require "chiasmus/porting/sqlite"
+{% end %}
 
 require "./catalog"
 require "./manifest"
@@ -669,6 +672,25 @@ module Porting::App
     end
   end
 
+  # Reuse the store's exact active refresh manifest bytes when the ledger is
+  # refresh-enabled, so the emitted old manifest matches the pinned fingerprint.
+  private def self.active_manifest_content(config : Porting::CLI::Configuration) : String?
+    {% if flag?(:porting_sqlite) %}
+      inventory = config.inventory
+      return nil unless inventory && inventory.format == "sqlite"
+
+      opened = Porting::SQLiteStore.open(inventory.path).receive
+      return nil if opened.failure?
+
+      manifest = opened.value!.baseline_manifest.receive
+      return nil if manifest.failure?
+
+      manifest.value!.try(&.content)
+    {% else %}
+      nil
+    {% end %}
+  end
+
   # A migrated store carries its active refresh manifest fingerprint. Refresh
   # manifests must not supply it, so strip it before comparing.
   private def self.refresh_source_document(document : JSON::Any) : JSON::Any
@@ -687,7 +709,8 @@ module Porting::App
                                 include_added : Bool, report : JSON::Any, document : JSON::Any,
                                 revision : JSON::Any) : JSON::Any
     Dir.mkdir_p(directory)
-    old_document = refresh_source_document(document)
+    active_content = active_manifest_content(config)
+    old_document = active_content ? JSON.parse(active_content) : refresh_source_document(document)
     # The manifest must carry every kind the ledger tracks (tests included),
     # otherwise refresh retires them; `--include-tests` only filters additions.
     new_baseline = git_ref_baseline(config, to_ref, language, includes, excludes, grammar, true)
@@ -703,7 +726,7 @@ module Porting::App
 
     old_path = File.join(directory, "old_manifest.json")
     new_path = File.join(directory, "new_manifest.json")
-    File.write(old_path, old_document.to_pretty_json + "\n")
+    File.write(old_path, active_content || (old_document.to_pretty_json + "\n"))
     File.write(new_path, new_document.to_pretty_json + "\n")
     old_sha = Digest::SHA256.hexdigest(File.read(old_path))
     new_sha = Digest::SHA256.hexdigest(File.read(new_path))

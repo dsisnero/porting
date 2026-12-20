@@ -406,7 +406,8 @@ the upstream revision.
    `vendor-report --old <old> --new <new>`.
 
    Add `--emit-refresh DIR` to write the refresh artifacts: curated old/new
-   manifests, `refresh.json`, `proposal.json`, `scope.json`,
+   manifests (the old manifest reuses the SQLite store's exact active manifest
+   when refresh is enabled), `refresh.json`, `proposal.json`, `scope.json`,
    `migrate-request.json` and `stale-completion.json`. Apply the generated
    refresh and planning scope with
    `"$PORTING_BIN" scope --config porting.json --from DIR` (use `--dry-run`

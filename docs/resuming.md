@@ -97,6 +97,16 @@ shard.
   `workflow.refresh` and `workflow.planning.scope` atomically (`--dry-run`
   previews). Engine support for nil `new_id`/empty mapping retire-only
   migrations is Chiasmus `4b111a5` (pinned from `8fdbedb`).
+- Vendor workflow verified with `crig` in `temp/crig-v048-verify/` (snapshot
+  at v0.47.2, scratch store): `vendor-diff --from v0.47.2 --to v0.48.0-rc.2`
+  classified 67 changed, 9 moved, 317 retired and 3,429 added; emitted stale
+  rows carried non-null signatures/reasons/references; `scope` updated the
+  config; `refresh` matched the emitted proposal; `migrate` moved revision
+  375→376 and exported 3,086 active rows; a retire-only request on a fresh copy
+  published revision 376 with `new_id: null` and empty mappings;
+  `audit` against the v0.48.0-rc.2 worktree passed with 3,086 rows. The run
+  caught that `--emit-refresh` must reuse the store's active manifest bytes
+  instead of a re-exported manifest, which is now fixed.
 - crig adopted v0.47.2 through this workflow: 3,517 ledger rows, audit green,
   106 upstream signature changes queued for the next port batch. Its plan
   record is `crig/plans/parity/next/v0472-repin.md`.
