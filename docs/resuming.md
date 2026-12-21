@@ -47,7 +47,8 @@ shard.
   installs were updated to `skills-v0.1.7`.
 - SML support (2026-12-20): the app registers `--language sml` for `.sml`,
   `.sig` and `.fun`, and the grammar bundle pins the `tree-sitter-sml` fork at
-  `d3f7264` (from upstream `fd4b495`, `v0.25.0`) for MSVC scanner builds. Chiasmus now provides discovery-only `SmlExtractor`
+  `d3f7264` (from upstream `fd4b495`, `v0.25.0`) for MSVC scanner builds.
+  Chiasmus now provides discovery-only `SmlExtractor`
   (signatures as interfaces, structures/functors as namespaces, types,
   constructors/exceptions and lexically qualified values/functions) and the
   app pin moves from `4b111a5` to `fd8f3ce`. `reconcile --typed` uses the
