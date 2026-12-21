@@ -33,6 +33,14 @@ shard.
 - Previously, release `v0.1.4` added C# discovery, grammar bundle support and
   discovery-only reconciliation; its extracted-release smoke gate checks a C#
   baseline and audit in addition to Go, Ruby and import workflows.
+- Skills publication (2026-12-20): `skills-v0.1.7` adds the SML
+  discovery-only guidance (`.sml`/`.sig`/`.fun`, signatures/interfaces,
+  structures/namespaces, constructors/exceptions and qualified
+  values/functions). The archive matches the tag, archived resolver
+  fixtures pass, and the archived resolver installs the current `v0.1.5`
+  host binary and reports `porting.cli-v1`. Codex and OpenCode user
+  installs were updated to `skills-v0.1.7`. Binary release `v0.1.6` is
+  still pending version bump/tag.
 - SML support (2026-12-20): the app registers `--language sml` for `.sml`,
   `.sig` and `.fun`, and the grammar bundle pins `tree-sitter-sml` at
   `fd4b495` (`v0.25.0`). Chiasmus now provides discovery-only `SmlExtractor`
@@ -169,7 +177,8 @@ shard.
   repository. The resolver is `skills/porting-parity/scripts/resolve.rb`
   (Ruby 2.6+), every platform ships `porting-<platform>.tar.gz`, and
   `scripts/release_assets.rb` writes the manifest, archive and checksum.
-- The skill is published at `skills-v0.1.6` (vendor tracking, stale/scope
+- The skill is published at `skills-v0.1.7` (SML discovery-only guidance);
+  `skills-v0.1.6` added vendor tracking, stale/scope
   workflow and legacy nested-name import guidance). Earlier `skills-v0.1.5`
   added C# discovery-only guidance and canonical `definition.*` kinds;
   `skills-v0.1.4` added reviewed import maps, durable repair reports, strict
@@ -179,7 +188,7 @@ shard.
   the earlier Python one.
   `gh skill install dsisnero/porting porting-parity` resolves that tag and
   installs all nine files. Codex and OpenCode user installations now carry
-  `skills-v0.1.6`.
+  `skills-v0.1.7`.
 - The first binary release (`v0.1.0`) exposed a portability defect: the
   archives linked runner-only libraries (`/opt/homebrew/opt/openssl@1.1`,
   CI-built `libtree-sitter`, MSYS2 DLLs). `scripts/release_bundle.rb` now
@@ -325,7 +334,7 @@ generated plan experiment is on `experiment/plan-doc` in both repositories
    declaration-symbol ledger and Crystal target source first.
 3. Run the `v0.1.5` bundle on clean Linux and Windows hosts (the CI runners only
    prove it structurally: bundled `lib/` with `$ORIGIN`, DLLs beside
-   `porting.exe`). `ruby scripts/verify_skill_release.rb skills-v0.1.6` plus
+   `porting.exe`). `ruby scripts/verify_skill_release.rb skills-v0.1.7` plus
    `ruby scripts/smoke_release.rb <asset> v0.1.5 <platform>` is the check.
    (The archived resolver test already installs from the GitHub release and
    checks `porting.cli-v1`; keep `skills-v*` and `v*` tags separate.)
