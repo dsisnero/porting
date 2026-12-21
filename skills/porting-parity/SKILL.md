@@ -85,12 +85,13 @@ Statuses are `missing`, `in_progress`, `partial`, `ported`, `skipped` and
 statuses (`skipped` and `intentional_divergence` require rationale notes, and
 divergence also a documentation reference); only `complete` assigns `ported`.
 
-TypeScript, JavaScript, Ruby and C# have discovery declarations but no typed
-adapter. `reconcile --typed` falls back to discovery for a side without one, so
-mappings and `plan` work; expect `missing_signature` diagnostics and no callable
-surfaces from that side. Parser/extractor failures reject the scan. Configured
-Ruby source inventories can succeed with partial runtime RSpec reports: one
-lexical example in a loop is one source row, not proof of runtime test coverage.
+TypeScript, JavaScript, Ruby, C# and SML have discovery declarations but no
+typed adapter. `reconcile --typed` falls back to discovery for a side without
+one, so mappings and `plan` work; expect `missing_signature` diagnostics and no
+callable surfaces from that side. Parser/extractor failures reject the scan.
+Configured Ruby source inventories can succeed with partial runtime RSpec
+reports: one lexical example in a loop is one source row, not proof of runtime
+test coverage.
 Keep the diagnostics and full source scope. See the
 [discovery-only language contract](references/workflows.md#discovery-only-languages).
 
@@ -412,7 +413,7 @@ the upstream revision.
    `files.data_files` lists changed data/build files with old/new SHA-256
    hashes. Discovery-only languages use per-declaration source content
    fingerprints (`old_content_sha256`/`new_content_sha256`) so modified C#/Ruby/
-   TS/JS declarations still appear as `changed`.
+   TS/JS/SML declarations still appear as `changed`.
 
    Add `--emit-refresh DIR` to write the refresh artifacts: curated old/new
    manifests (the old manifest reuses the SQLite store's exact active manifest

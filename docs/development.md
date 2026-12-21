@@ -96,10 +96,13 @@ points at a local path.
 ## Grammars
 
 `grammars/manifest.json` pins the supported tree-sitter grammars by repository
-and commit. The bundle covers Go, Rust, Java, C#, Crystal, Ruby, Python,
-TypeScript, TSX and JavaScript. TypeScript/JavaScript and C# have no typed
-adapter: their test-provider query currently reports a failure (or no tests),
-and reconciliation uses discovery declarations without typed surfaces. Build
+and commit. The bundle covers Go, Rust, Java, C#, SML, Crystal, Ruby,
+Python, TypeScript, TSX and JavaScript. TypeScript/JavaScript, C# and SML have
+no typed adapter: their test-provider query currently reports a failure (or no
+tests), and reconciliation uses discovery declarations without typed surfaces.
+SML is registered for `.sml`, `.sig` and `.fun` sources with signatures as
+interfaces, structures/functors as namespaces, types, constructors/exceptions
+and lexically qualified values/functions. Build
 the bundle into `./grammars` with the tree-sitter CLI on `PATH`:
 
 ```bash

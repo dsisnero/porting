@@ -62,6 +62,7 @@ module Porting::App::Catalog
     "typescript" => [{"ts", "typescript", "typescript"}, {"tsx", "typescript", "tsx"}],
     "javascript" => [{"js", "javascript", "javascript"}],
     "csharp"     => [{"cs", "csharp", "csharp"}],
+    "sml"        => [{"sml", "sml", "sml"}, {"sig", "sml", "sml"}, {"fun", "sml", "sml"}],
   }
 
   TYPED_LANGUAGES = Set{"java", "crystal", "go", "rust"}

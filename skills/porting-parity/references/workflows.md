@@ -155,8 +155,8 @@ Retain the originals as provenance after switching to the store workflow.
 
 ## Discovery-only languages
 
-TypeScript, JavaScript, Ruby and C# have tree-sitter declarations but no typed
-extraction adapter. `reconcile --typed` builds a discovery snapshot for that
+TypeScript, JavaScript, Ruby, C# and SML have tree-sitter declarations but no
+typed extraction adapter. `reconcile --typed` builds a discovery snapshot for that
 side, so matching and `plan` work without typed signatures or callable
 surfaces. Expect `missing_signature` diagnostics from that side. Parser or
 extractor failures reject the scan; repair them before using its outputs.

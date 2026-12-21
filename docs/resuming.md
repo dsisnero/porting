@@ -33,6 +33,18 @@ shard.
 - Previously, release `v0.1.4` added C# discovery, grammar bundle support and
   discovery-only reconciliation; its extracted-release smoke gate checks a C#
   baseline and audit in addition to Go, Ruby and import workflows.
+- SML support (2026-12-20): the app registers `--language sml` for `.sml`,
+  `.sig` and `.fun`, and the grammar bundle pins `tree-sitter-sml` at
+  `fd4b495` (`v0.25.0`). Chiasmus now provides discovery-only `SmlExtractor`
+  (signatures as interfaces, structures/functors as namespaces, types,
+  constructors/exceptions and lexically qualified values/functions) and the
+  app pin moves from `4b111a5` to `fd8f3ce`. `reconcile --typed` uses the
+  discovery snapshot with `missing_signature` diagnostics, matching the
+  TS/JS/Ruby/C# contract. The `../cml` porting probe lives in
+  `temp/sml-probe/`: all 94 CML source files parse and baseline/audit pass
+  with 1,880 rows; `cml-lib/old-cml.sml` is excluded because the legacy
+  shim itself is missing a closing parenthesis. CML adoption details are
+  recorded in the `../cml` repository.
 - C# support (2026-12-20): the app registers `--language csharp` (`.cs`), maps
   Codeium-style `definition.*` discovery kinds to canonical kinds, and the
   grammar bundle pins tree-sitter-c-sharp `v0.25.0` (`3db5b2b`). Chiasmus now
@@ -288,7 +300,8 @@ shard.
 ### Reset handoff
 
 Chiasmus PRs #2, #3 and #4 are merged and the shard pin is exact commit
-`ad179b9` in both dependency files. The Crystal grammar pin remains `807c334`.
+`fd8f3ce` in both dependency files (after `4b111a5`). The Crystal grammar pin
+remains `807c334`.
 Chiasmus `v0.3.7` contains Ruby source inventories and package gate fixes;
 this repo's published `v0.1.3` adds reviewed import repair and smoke checks. The
 generated plan experiment is on `experiment/plan-doc` in both repositories
@@ -351,8 +364,9 @@ grep -A3 '^  chiasmus:' shard.yml
 git -C ../chiasmus.cr rev-parse origin/main 2>/dev/null || true
 ```
 
-`shard.yml` and `shard.lock` must both resolve exact commit `ad179b9`, including
-the earlier reconciliation/status changes and the Ruby inventory fixes.
+`shard.yml` and `shard.lock` must both resolve exact commit `fd8f3ce`, including
+the earlier reconciliation/status changes, Ruby inventory fixes and SML
+discovery extractor.
 Run `make install` if installed sources look stale. Update dependencies only
 for intentional pin moves and review the lock diff for unrelated changes.
 

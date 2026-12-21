@@ -26,6 +26,12 @@
       "commit": "3db5b2b504ca9d7d2122d7b6867427960285e30b",
       "subdir": ""
     },
+    "sml": {
+      "source": "tree-sitter-sml",
+      "repo": "https://github.com/MatthewFluet/tree-sitter-sml.git",
+      "commit": "fd4b4955bb998262840ab8119885b3edf20ea75a",
+      "subdir": ""
+    },
     "crystal": {
       "source": "tree-sitter-crystal",
       "repo": "https://github.com/dsisnero/tree-sitter-crystal.git",

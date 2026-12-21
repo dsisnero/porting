@@ -228,7 +228,7 @@ summary reports those as `added_outside_scope`. `result.files` reports
 changed/added/deleted counts by category and SHA-256 hashes for changed
 data/build files such as `src/catalog/models.json` and `Cargo.toml`, scoped to
 the same include/exclude paths. For discovery-only languages (TypeScript,
-JavaScript, Ruby, C#), changed declarations are detected by per-declaration
+JavaScript, Ruby, C#, SML), changed declarations are detected by per-declaration
 source SHA-256 fingerprints (`old_content_sha256`/`new_content_sha256`) in the
 vendor snapshots, because those adapters do not extract typed signatures.
 To compare saved snapshots instead:

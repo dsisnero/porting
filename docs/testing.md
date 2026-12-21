@@ -46,8 +46,9 @@ crystal spec -Dporting_native -Dporting_sqlite -Dporting_process
 
 The app commands that need discovery (`baseline`, `audit`, `reconcile --typed`)
 run in CI when `PORTING_GRAMMAR_DIR` is set. The Linux full-backend job builds
-the Go and Crystal grammars from `grammars/manifest.json` and sets the variable,
-so the parity spec exercises baseline, initialize and audit end to end. The
+the pinned grammar bundle needed by the specs from `grammars/manifest.json` and
+sets the variable, so the parity and language specs exercise baseline,
+initialize and audit end to end. The
 release workflow builds the complete pinned bundle.
 
 ## Writing specs
@@ -76,7 +77,7 @@ before changing assertions.
 The app regression specs exercise import kind/owner ambiguity, malformed input,
 report envelopes, scope validation, failed extraction, reference placeholders,
 Rust qualified identities, Java overloads and reconciliation publication.
-The full native suite needs Go, Crystal, Rust, Java and C# grammars.
+The full native suite needs Go, Crystal, Rust, Java, C# and SML grammars.
 
 Import regressions also cover historical ID headers, reviewed JSON identity
 maps, kind and owner changes, duplicate destinations, unused mappings, per-row
