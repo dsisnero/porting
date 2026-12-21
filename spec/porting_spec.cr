@@ -361,6 +361,73 @@ describe "porting import" do
   end
 end
 
+describe "porting import nested legacy names" do
+  it "matches unique bare const and nested class members by path, kind and suffix" do
+    directory = File.tempname("porting-import-suffix-spec")
+    begin
+      project = File.join(directory, "project")
+      Dir.mkdir_p(File.join(project, "plans"))
+      baseline = File.join(project, "baseline.json")
+      File.write(baseline, {
+        schema_version: 1,
+        kinds:          ["constant", "type", "method"],
+        rows:           [
+          {id: "src/debugger/PDFDebugger.java::constant::LoadAndSave.LARGE_SIZE_TEST_FILE",
+           subject: {kind: "constant", name: "LoadAndSave.LARGE_SIZE_TEST_FILE"},
+           decision: {recorded_status: "missing"}, references: [] of String},
+          {id: "src/debugger/PDFDebugger.java::type::PDFDebugger.DocumentOpener",
+           subject: {kind: "type", name: "PDFDebugger.DocumentOpener"},
+           decision: {recorded_status: "missing"}, references: [] of String},
+          {id: "src/debugger/PDFDebugger.java::method::PDFDebugger.DocumentOpener.open",
+           subject: {kind: "method", name: "PDFDebugger.DocumentOpener.open"},
+           decision: {recorded_status: "missing"}, references: [] of String},
+          {id: "src/debugger/Other.java::type::OuterA.Script",
+           subject: {kind: "type", name: "OuterA.Script"},
+           decision: {recorded_status: "missing"}, references: [] of String},
+          {id: "src/debugger/Other.java::type::OuterB.Script",
+           subject: {kind: "type", name: "OuterB.Script"},
+           decision: {recorded_status: "missing"}, references: [] of String},
+        ],
+      }.to_json)
+      legacy = File.join(project, "legacy.tsv")
+      File.write(legacy, <<-TSV)
+        source_id\tkind\tstatus\tcrystal_refs\tnotes
+        src/debugger/PDFDebugger.java::const::LARGE_SIZE_TEST_FILE\tconst\tported\tsrc/debugger.cr\tconst ported
+        src/debugger/PDFDebugger.java::class::DocumentOpener\tclass\tpartial\tsrc/document_opener.cr\tclass partial
+        src/debugger/PDFDebugger.java::method::DocumentOpener.open\tmethod\tported\tsrc/document_opener.cr\tmethod ported
+        src/debugger/Other.java::class::Script\tclass\tported\tsrc/other.cr\tambiguous
+        TSV
+      config = File.join(project, "porting.json")
+      File.write(config, {version: 1, source_root: ".", target_root: "."}.to_json)
+      merged = File.join(project, "merged.json")
+      report_path = File.join(project, "report.json")
+
+      status, stdout, stderr = run_porting(
+        ["import", "--config", config, "--baseline", baseline, "--tsv", legacy, "--out", merged,
+         "--report", report_path],
+      )
+      status.should eq(0), stderr
+      stderr.should be_empty
+      result = JSON.parse(stdout)["result"]
+      result["matched"].as_i.should eq(3)
+      result["updated"].as_i.should eq(3)
+      result["unmatched"].as_a.map(&.as_s).should eq(["src/debugger/Other.java::class::Script"])
+      rows = JSON.parse(File.read(merged))["rows"].as_a
+      rows.find { |row| row["id"].as_s.ends_with?("LARGE_SIZE_TEST_FILE") }.not_nil!["decision"]["recorded_status"].as_s.should eq("ported")
+      rows.find { |row| row["id"].as_s.ends_with?("PDFDebugger.DocumentOpener") }.not_nil!["decision"]["recorded_status"].as_s.should eq("partial")
+      rows.find { |row| row["id"].as_s.ends_with?("PDFDebugger.DocumentOpener.open") }.not_nil!["decision"]["recorded_status"].as_s.should eq("ported")
+      report = JSON.parse(File.read(report_path))["result"]
+      matched = report["mapping_report"].as_a.select { |row| row["outcome"].as_s == "updated" }
+      matched.map { |row| row["match_basis"].as_s }.should eq(["path_symbol_suffix", "path_symbol_suffix", "path_symbol_suffix"])
+      unmatched = report["mapping_report"].as_a.find { |row| row["source_id"].as_s.ends_with?("::class::Script") }.not_nil!
+      unmatched["reason"].as_s.should eq("ambiguous_identity")
+      unmatched["candidates"].as_a.size.should eq(2)
+    ensure
+      FileUtils.rm_rf(directory)
+    end
+  end
+end
+
 describe "porting import generic owners" do
   it "matches legacy names that carry generic parameters" do
     directory = File.tempname("porting-import-generics-spec")

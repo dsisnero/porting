@@ -35,6 +35,7 @@ module Porting::App::LedgerImport
 
   private record Candidate, row : JSON::Any, kind : String, owner : String?
   private alias NameIndex = Hash(Tuple(String, String), Array(Candidate))
+  private alias SuffixIndex = Hash(Tuple(String, String), Array(Candidate))
 
   def run(baseline_path : String, tsv_path : String, out_path : String, dry_run : Bool,
           source_map : Hash(String, String) = {} of String => String,
@@ -48,14 +49,14 @@ module Porting::App::LedgerImport
     baseline_content = File.read(baseline_path)
     ledger_content = File.read(tsv_path)
     document, rows = read_baseline(baseline_content)
-    by_id, by_name = index_rows(rows)
+    by_id, by_name, by_suffix = index_rows(rows)
     includes, excludes = scope_paths(document)
     import_map.each_value do |target|
       ImportMap.invalid("Destination is not an exact baseline ID: #{target.inspect}") unless by_id.has_key?(target)
     end
     columns, data = parse_tsv(tsv_path, ledger_content)
     plans = data.map_with_index(1) do |fields, position|
-      plan_row(fields, position, columns, by_id, by_name, status_map, import_map)
+      plan_row(fields, position, columns, by_id, by_name, by_suffix, status_map, import_map)
     end
     target_counts = plans.compact_map(&.resolution.target_id).tally
     reports = plans.map { |plan| row_report(plan, target_counts, columns) }
@@ -90,7 +91,7 @@ module Porting::App::LedgerImport
   end
 
   private def self.plan_row(fields : Array(String), position : Int32, columns : Columns,
-                            by_id : Hash(String, JSON::Any), by_name : NameIndex,
+                            by_id : Hash(String, JSON::Any), by_name : NameIndex, by_suffix : SuffixIndex,
                             status_map : Hash(String, String), import_map : Hash(String, String)) : PlannedRow
     identifier = value_at(fields, columns.id) || "row #{position}"
     if fields.size <= columns.status
@@ -101,7 +102,7 @@ module Porting::App::LedgerImport
     resolution = if destination = import_map[identifier]?
                    Resolution.new(by_id[destination], "import_map")
                  else
-                   match_row(fields, position, columns, by_id, by_name)
+                   match_row(fields, position, columns, by_id, by_name, by_suffix)
                  end
     error = Catalog::STATUSES.includes?(status) ? nil : "invalid_status"
     PlannedRow.new(position, fields, identifier, source_status, status, resolution, error)
@@ -273,9 +274,10 @@ module Porting::App::LedgerImport
     segments.size > 1 ? segments.first : "."
   end
 
-  private def self.index_rows(rows : Array(JSON::Any)) : Tuple(Hash(String, JSON::Any), NameIndex)
+  private def self.index_rows(rows : Array(JSON::Any)) : Tuple(Hash(String, JSON::Any), NameIndex, SuffixIndex)
     by_id = {} of String => JSON::Any
     by_name = NameIndex.new { |index, key| index[key] = [] of Candidate }
+    by_suffix = SuffixIndex.new { |index, key| index[key] = [] of Candidate }
     rows.each_with_index(1) do |row, position|
       fields = row.as_h? || invalid_baseline("Baseline row #{position} must be an object")
       id = fields["id"]?.try(&.as_s?) || invalid_baseline("Baseline row #{position} has no string ID")
@@ -289,8 +291,19 @@ module Porting::App::LedgerImport
       candidate = Candidate.new(row, kind, owner)
       by_name[{path, qualified}] << candidate
       by_name[{path, name}] << candidate unless name == qualified
+      [qualified, name].uniq.each { |alias_name| index_suffixes(by_suffix, path, alias_name, candidate) }
     end
-    {by_id, by_name}
+    {by_id, by_name, by_suffix}
+  end
+
+  private def self.index_suffixes(index : SuffixIndex, path : String, name : String, candidate : Candidate) : Nil
+    segments = name.split(/\.|::|#/)
+    segments.each_index do |start|
+      suffix = segments[start..].join(".")
+      next if suffix.empty?
+
+      index[{path, suffix}] << candidate
+    end
   end
 
   private def self.invalid_baseline(message : String) : NoReturn
@@ -316,7 +329,8 @@ module Porting::App::LedgerImport
   end
 
   private def self.match_row(fields : Array(String), position : Int32, columns : Columns,
-                             by_id : Hash(String, JSON::Any), by_name : NameIndex) : Resolution
+                             by_id : Hash(String, JSON::Any), by_name : NameIndex,
+                             by_suffix : SuffixIndex) : Resolution
     path = value_at(fields, columns.path)
     name = value_at(fields, columns.symbol)
     raw_kind = value_at(fields, columns.kind)
@@ -336,20 +350,19 @@ module Porting::App::LedgerImport
       path ||= id_path
     end
 
-    find_unique(by_name, path, name, raw_kind, owner)
+    find_unique(by_name, by_suffix, path, name, raw_kind, owner)
   end
 
-  private def self.find_unique(by_name : NameIndex, path : String?, name : String?, raw_kind : String?,
-                               owner : String?) : Resolution
+  private def self.find_unique(by_name : NameIndex, by_suffix : SuffixIndex, path : String?, name : String?,
+                               raw_kind : String?, owner : String?) : Resolution
     return Resolution.new(reason: "identity_not_found") unless path && name
     kind = raw_kind.try { |value| Catalog.canonical_kind(value) }
     named = by_name[{path, name}]? || [] of Candidate
-    candidates = named.select do |candidate|
-      (!raw_kind || candidate.kind == kind) && (!owner || candidate.owner == owner)
-    end
+    candidates = filter_candidates(named, kind, owner)
     if candidates.size == 1
       return Resolution.new(candidates.first.row, "path_symbol")
     end
+
     reason = if candidates.size > 1
                "ambiguous_identity"
              elsif named.empty?
@@ -357,7 +370,28 @@ module Porting::App::LedgerImport
              else
                "kind_or_owner_mismatch"
              end
+    if candidates.empty? && kind
+      suffixed = by_suffix[{path, name}]? || [] of Candidate
+      suffix_candidates = dedupe_candidates(filter_candidates(suffixed, kind, owner))
+      if suffix_candidates.size == 1
+        return Resolution.new(suffix_candidates.first.row, "path_symbol_suffix")
+      elsif suffix_candidates.size > 1
+        return Resolution.new(reason: "ambiguous_identity",
+          candidates: suffix_candidates.map(&.row.["id"].as_s).uniq!.sort!)
+      end
+    end
     Resolution.new(reason: reason, candidates: named.map(&.row.["id"].as_s).uniq!.sort!)
+  end
+
+  private def self.filter_candidates(candidates : Array(Candidate), kind : String?, owner : String?) : Array(Candidate)
+    candidates.select do |candidate|
+      (!kind || candidate.kind == kind) && (!owner || candidate.owner == owner)
+    end
+  end
+
+  private def self.dedupe_candidates(candidates : Array(Candidate)) : Array(Candidate)
+    seen = Set(String).new
+    candidates.reject { |candidate| !seen.add?(candidate.row["id"].as_s) }
   end
 
   private def self.ledger_id_parts(id : String, position : Int32) : Tuple(String, String?, String)

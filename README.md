@@ -109,6 +109,9 @@ validates the file and the exact declaration is preserved. Its result separates
 
 Legacy ID columns `source_id`, `id`, `source_api_id` and `source_test_id` are
 accepted. Missing or ambiguous identity columns fail with an input error.
+Matching tries exact canonical IDs, then path/symbol, then a unique same-file
+kind suffix (`...::const::NAME` → `Class.NAME`, `...::class::Inner` →
+`Outer.Inner`) before reporting `ambiguous_identity` or `identity_not_found`.
 For reviewed identity changes, pass `--import-map plans/import-map.json`:
 
 ```json

@@ -181,8 +181,9 @@ reviewed store migrations before adopting the new IDs.
    ```
 
    `import` matches exact canonical IDs first, then unambiguous path/symbol
-   matches constrained by kind and owner when supplied. Ambiguous rows remain
-   unmatched; malformed IDs or baselines fail with an input error. It copies
+   matches constrained by kind and owner when supplied, then a unique same-file
+   kind-suffix match for legacy bare nested class/const names. Ambiguous rows
+   remain unmatched; malformed IDs or baselines fail with an input error. It copies
    status, references and notes. Pass `--source-map map.json` to infer refs for
    unreferenced `ported`/`partial` rows, where the map is
    `{"vendor/upstream/foo.go": "src/foo.cr"}`. A `documentation_refs` column

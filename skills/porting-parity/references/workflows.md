@@ -70,7 +70,8 @@ Pass `--source-map source-map.json` to infer implementation refs for imported
 and path/symbol ledgers (for example `id kind path symbol status - notes`).
 Historical ID headers `source_api_id` and `source_test_id` work directly.
 Missing or ambiguous identity columns fail with an input error. The importer
-matches on canonical ID first, then `path`/`symbol` or `file:symbol`. Statuses,
+matches on canonical ID first, then `path`/`symbol` or `file:symbol`, then a
+unique same-file kind suffix (bare legacy `const`/nested `class` names). Statuses,
 references and notes are copied; the baseline's canonical IDs and kinds win.
 
 A legacy ledger rarely matches the current vocabulary, so `import` maps it
