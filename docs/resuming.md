@@ -25,10 +25,10 @@ shard.
   and extended smoke checks. Release link:
   [Porting v0.1.4](https://github.com/dsisnero/porting/releases/tag/v0.1.4).
   The canonical skill is published as
-  [skills-v0.1.5](https://github.com/dsisnero/porting/releases/tag/skills-v0.1.5);
+  [skills-v0.1.6](https://github.com/dsisnero/porting/releases/tag/skills-v0.1.6);
   its archived files match the tag, archived resolver fixtures pass, and the
   resolver installs the verified `v0.1.4` release. Codex and OpenCode user
-  installs were updated to `skills-v0.1.5` with `gh skill`.
+  installs were updated to `skills-v0.1.6` with `gh skill`.
 - C# support (2026-12-20): the app registers `--language csharp` (`.cs`), maps
   Codeium-style `definition.*` discovery kinds to canonical kinds, and the
   grammar bundle pins tree-sitter-c-sharp `v0.25.0` (`3db5b2b`). Chiasmus now
@@ -153,16 +153,17 @@ shard.
   repository. The resolver is `skills/porting-parity/scripts/resolve.rb`
   (Ruby 2.6+), every platform ships `porting-<platform>.tar.gz`, and
   `scripts/release_assets.rb` writes the manifest, archive and checksum.
-- The skill is published at `skills-v0.1.5` (C# discovery-only guidance and
-  canonical `definition.*` kinds). Earlier `skills-v0.1.4` added reviewed
-  import maps, durable repair reports, strict adoption and selected-binary
-  flag checks; `skills-v0.1.3` added terminal non-work statuses and
-  updated status guidance; `skills-v0.1.2` added import flags, adoption guidance
-  and rules template; `skills-v0.1.1` was the Ruby conversion and
-  `skills-v0.1.0` the earlier Python one.
+- The skill is published at `skills-v0.1.6` (vendor tracking, stale/scope
+  workflow and legacy nested-name import guidance). Earlier `skills-v0.1.5`
+  added C# discovery-only guidance and canonical `definition.*` kinds;
+  `skills-v0.1.4` added reviewed import maps, durable repair reports, strict
+  adoption and selected-binary flag checks; `skills-v0.1.3` added terminal
+  non-work statuses; `skills-v0.1.2` added import flags, adoption guidance and
+  rules template; `skills-v0.1.1` was the Ruby conversion and `skills-v0.1.0`
+  the earlier Python one.
   `gh skill install dsisnero/porting porting-parity` resolves that tag and
   installs all nine files. Codex and OpenCode user installations now carry
-  `skills-v0.1.5`.
+  `skills-v0.1.6`.
 - The first binary release (`v0.1.0`) exposed a portability defect: the
   archives linked runner-only libraries (`/opt/homebrew/opt/openssl@1.1`,
   CI-built `libtree-sitter`, MSYS2 DLLs). `scripts/release_bundle.rb` now
@@ -307,7 +308,7 @@ generated plan experiment is on `experiment/plan-doc` in both repositories
    declaration-symbol ledger and Crystal target source first.
 3. Run the `v0.1.4` bundle on clean Linux and Windows hosts (the CI runners only
    prove it structurally: bundled `lib/` with `$ORIGIN`, DLLs beside
-   `porting.exe`). `ruby scripts/verify_skill_release.rb skills-v0.1.5` plus
+   `porting.exe`). `ruby scripts/verify_skill_release.rb skills-v0.1.6` plus
    `ruby scripts/smoke_release.rb <asset> v0.1.4 <platform>` is the check.
    (The archived resolver test already installs from the GitHub release and
    checks `porting.cli-v1`; keep `skills-v*` and `v*` tags separate.)

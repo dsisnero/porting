@@ -150,13 +150,13 @@ and its `.sha256`, so releases without binary assets are skipped rather than
 breaking the resolver. Use `PORTING_VERSION=<tag>` to pin a release.
 
 Only `v*` tags start the binary release workflow. Publish the skill with a
-distinct tag (`skills-v0.1.5`) so a skill release never competes for the `v*`
+distinct tag (`skills-v0.1.6`) so a skill release never competes for the `v*`
 namespace and never becomes the tag the resolver has to reject:
 
 ```bash
 gh skill publish --dry-run
-gh skill publish --tag skills-v0.1.5
-ruby scripts/verify_skill_release.rb skills-v0.1.5
+gh skill publish --tag skills-v0.1.6
+ruby scripts/verify_skill_release.rb skills-v0.1.6
 ```
 
 `verify_skill_release.rb` downloads the tarball GitHub serves for the tag,
