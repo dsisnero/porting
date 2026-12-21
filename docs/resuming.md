@@ -18,17 +18,21 @@ shard.
 
 ## Where we are (2026-12-20)
 
-- Published release `v0.1.4` adds C# discovery, grammar bundle support and
-  discovery-only reconciliation. The extracted-release smoke gate checks a C#
-  baseline and audit in addition to Go, Ruby and import workflows. All four
-  platform jobs passed; the downloaded host archive passed checksum, manifest
-  and extended smoke checks. Release link:
-  [Porting v0.1.4](https://github.com/dsisnero/porting/releases/tag/v0.1.4).
+- Published release `v0.1.5` adds the vendor tracking workflow (`vendor-diff`
+  baseline/scope inheritance, discovery content fingerprints, file-change
+  summaries, all-move migrate mappings), `stale`/`scope`, retire-only
+  migrations, active-manifest reuse and legacy nested-name import suffix
+  matching. All four platform jobs passed; extracted archives passed the full
+  specs and smoke tests. Release link:
+  [Porting v0.1.5](https://github.com/dsisnero/porting/releases/tag/v0.1.5).
   The canonical skill is published as
   [skills-v0.1.6](https://github.com/dsisnero/porting/releases/tag/skills-v0.1.6);
   its archived files match the tag, archived resolver fixtures pass, and the
-  resolver installs the verified `v0.1.4` release. Codex and OpenCode user
-  installs were updated to `skills-v0.1.6` with `gh skill`.
+  resolver now installs the verified `v0.1.5` release. Codex and OpenCode user
+  installs are at `skills-v0.1.6` with `gh skill`.
+- Previously, release `v0.1.4` added C# discovery, grammar bundle support and
+  discovery-only reconciliation; its extracted-release smoke gate checks a C#
+  baseline and audit in addition to Go, Ruby and import workflows.
 - C# support (2026-12-20): the app registers `--language csharp` (`.cs`), maps
   Codeium-style `definition.*` discovery kinds to canonical kinds, and the
   grammar bundle pins tree-sitter-c-sharp `v0.25.0` (`3db5b2b`). Chiasmus now
@@ -306,10 +310,10 @@ generated plan experiment is on `experiment/plan-doc` in both repositories
 2. Clean up pdfbox's legacy ledger if adopting it: 3,540 unmatched legacy IDs
    and 2,857 reference errors (directory `src` and missing refs); alef needs a
    declaration-symbol ledger and Crystal target source first.
-3. Run the `v0.1.4` bundle on clean Linux and Windows hosts (the CI runners only
+3. Run the `v0.1.5` bundle on clean Linux and Windows hosts (the CI runners only
    prove it structurally: bundled `lib/` with `$ORIGIN`, DLLs beside
    `porting.exe`). `ruby scripts/verify_skill_release.rb skills-v0.1.6` plus
-   `ruby scripts/smoke_release.rb <asset> v0.1.4 <platform>` is the check.
+   `ruby scripts/smoke_release.rb <asset> v0.1.5 <platform>` is the check.
    (The archived resolver test already installs from the GitHub release and
    checks `porting.cli-v1`; keep `skills-v*` and `v*` tags separate.)
 4. Fold the implementation loop from `crystal_forge`'s `porting-to-crystal` skill
