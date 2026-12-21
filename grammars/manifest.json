@@ -28,8 +28,8 @@
     },
     "sml": {
       "source": "tree-sitter-sml",
-      "repo": "https://github.com/MatthewFluet/tree-sitter-sml.git",
-      "commit": "fd4b4955bb998262840ab8119885b3edf20ea75a",
+      "repo": "https://github.com/dsisnero/tree-sitter-sml.git",
+      "commit": "d3f72640b9911073e6ccae780b7f61eec403aaaa",
       "subdir": ""
     },
     "crystal": {
