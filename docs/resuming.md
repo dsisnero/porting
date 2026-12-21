@@ -18,18 +18,23 @@ shard.
 
 ## Where we are (2026-12-20)
 
-- Published release `v0.1.5` adds the vendor tracking workflow (`vendor-diff`
+- Published release `v0.1.6` adds discovery-only SML support (`.sml`, `.sig`,
+  `.fun`), the `SmlExtractor` engine pin (`fd8f3ce`) and the MSVC-compatible
+  `tree-sitter-sml` fork (`d3f7264`). All four platform jobs passed; extracted
+  archives passed the full specs and smoke tests, and the resolved Linux archive
+  reports `porting.cli-v1` with the full grammar bundle including
+  `libtree-sitter-sml.so`. Release link:
+  [Porting v0.1.6](https://github.com/dsisnero/porting/releases/tag/v0.1.6).
+  The canonical skill is published as
+  [skills-v0.1.7](https://github.com/dsisnero/porting/releases/tag/skills-v0.1.7);
+  its archived files match the tag, archived resolver fixtures pass, and the
+  resolver now installs the verified `v0.1.6` release. Codex and OpenCode user
+  installs are at `skills-v0.1.7` with `gh skill`.
+- Previously, release `v0.1.5` added the vendor tracking workflow (`vendor-diff`
   baseline/scope inheritance, discovery content fingerprints, file-change
   summaries, all-move migrate mappings), `stale`/`scope`, retire-only
   migrations, active-manifest reuse and legacy nested-name import suffix
-  matching. All four platform jobs passed; extracted archives passed the full
-  specs and smoke tests. Release link:
-  [Porting v0.1.5](https://github.com/dsisnero/porting/releases/tag/v0.1.5).
-  The canonical skill is published as
-  [skills-v0.1.6](https://github.com/dsisnero/porting/releases/tag/skills-v0.1.6);
-  its archived files match the tag, archived resolver fixtures pass, and the
-  resolver now installs the verified `v0.1.5` release. Codex and OpenCode user
-  installs are at `skills-v0.1.6` with `gh skill`.
+  matching. Its four platform jobs passed.
 - Previously, release `v0.1.4` added C# discovery, grammar bundle support and
   discovery-only reconciliation; its extracted-release smoke gate checks a C#
   baseline and audit in addition to Go, Ruby and import workflows.
@@ -37,13 +42,12 @@ shard.
   discovery-only guidance (`.sml`/`.sig`/`.fun`, signatures/interfaces,
   structures/namespaces, constructors/exceptions and qualified
   values/functions). The archive matches the tag, archived resolver
-  fixtures pass, and the archived resolver installs the current `v0.1.5`
+  fixtures pass, and the archived resolver installs the verified `v0.1.6`
   host binary and reports `porting.cli-v1`. Codex and OpenCode user
-  installs were updated to `skills-v0.1.7`. Binary release `v0.1.6` is
-  still pending version bump/tag.
+  installs were updated to `skills-v0.1.7`.
 - SML support (2026-12-20): the app registers `--language sml` for `.sml`,
-  `.sig` and `.fun`, and the grammar bundle pins `tree-sitter-sml` at
-  `fd4b495` (`v0.25.0`). Chiasmus now provides discovery-only `SmlExtractor`
+  `.sig` and `.fun`, and the grammar bundle pins the `tree-sitter-sml` fork at
+  `d3f7264` (from upstream `fd4b495`, `v0.25.0`) for MSVC scanner builds. Chiasmus now provides discovery-only `SmlExtractor`
   (signatures as interfaces, structures/functors as namespaces, types,
   constructors/exceptions and lexically qualified values/functions) and the
   app pin moves from `4b111a5` to `fd8f3ce`. `reconcile --typed` uses the
@@ -332,10 +336,10 @@ generated plan experiment is on `experiment/plan-doc` in both repositories
 2. Clean up pdfbox's legacy ledger if adopting it: 3,540 unmatched legacy IDs
    and 2,857 reference errors (directory `src` and missing refs); alef needs a
    declaration-symbol ledger and Crystal target source first.
-3. Run the `v0.1.5` bundle on clean Linux and Windows hosts (the CI runners only
+3. Run the `v0.1.6` bundle on clean Linux and Windows hosts (the CI runners only
    prove it structurally: bundled `lib/` with `$ORIGIN`, DLLs beside
    `porting.exe`). `ruby scripts/verify_skill_release.rb skills-v0.1.7` plus
-   `ruby scripts/smoke_release.rb <asset> v0.1.5 <platform>` is the check.
+   `ruby scripts/smoke_release.rb <asset> v0.1.6 <platform>` is the check.
    (The archived resolver test already installs from the GitHub release and
    checks `porting.cli-v1`; keep `skills-v*` and `v*` tags separate.)
 4. Fold the implementation loop from `crystal_forge`'s `porting-to-crystal` skill
