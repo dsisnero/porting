@@ -94,7 +94,9 @@ Canonical statuses are `missing`, `in_progress`, `partial`, `ported`,
 `skipped` and `intentional_divergence`. `skipped` requires nonblank notes;
 `intentional_divergence` requires nonblank notes plus a `documentation`
 reference. Both are terminal non-work states: `worklist` and `plan` omit them.
-`update` can assign the non-work statuses from an ordinary state.
+`update` can assign the non-work statuses from an ordinary state, but cannot
+reassign a terminal status (even to the same value); omit `status` from the
+patch to edit notes or references on an existing terminal row.
 
 A legacy ledger rarely matches the current vocabulary exactly. `import` accepts
 `--status-map LEGACY=CANONICAL` (repeatable) for legacy status names the store
@@ -160,9 +162,15 @@ bin/porting import --config porting.json --baseline baseline.json \
 For a conflict, select distinct correct destinations. If the legacy rows are
 genuine duplicates, resolve their decisions and evidence in a reviewed copy of
 the TSV and rerun the complete import; do not import only the pending rows over
-the partial result. Retain separate report filenames when keeping review
-history. A missing declaration still needs discovery repaired or its identity
-reviewed before it can transfer; the import map cannot invent baseline rows.
+the partial result. Conversely, when `ambiguous_identity` lists only `#occ:`
+variants of one base ID (old discovery collapsed repeated same-name
+declarations such as Go `init` into one row), keep the original TSV frozen and
+replace that row in a reviewed TSV copy with one identical row per exact
+baseline ID; an import map maps one legacy row to one destination. Retain
+separate report filenames and both copies' hashes as provenance when keeping
+review history. A missing declaration still needs discovery repaired or its
+identity reviewed before it can transfer; the import map cannot invent baseline
+rows.
 
 `reconcile --typed` accepts `--include-tests` to map test declarations when the
 ledger tracks them; `baseline` and `audit` accept the same flag.

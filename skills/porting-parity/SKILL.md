@@ -218,9 +218,20 @@ reviewed store migrations before adopting the new IDs.
    pending rows onto a partial result or narrow scope to hide failures.
    Follow [Review and repair an import](references/workflows.md#review-and-repair-an-import)
    for the map format, conflict repair, reference repair and publication checks.
-   Audit success alone does not prove every legacy decision transferred.
+   Audit success alone does not prove every legacy decision transferred. A
+   legacy row maps to one baseline ID; if `ambiguous_identity` lists only
+   `#occ:` variants of one base ID (old discovery collapsed repeated same-name
+   declarations such as Go `init`), keep the original TSV frozen and split that
+   row into one identical row per exact baseline ID in a reviewed TSV copy,
+   then rerun the complete reviewed input with `--require-complete`. Keep the
+   reviewed copy and report as provenance.
 
-4. Create the store once. The seed path resolves from the config directory:
+4. Create the store once. Relative paths in the config (including rules and
+   generated snapshots) resolve from the config file's directory, and the seed
+   path resolves from the config directory. For a temporary store, either keep
+   the temporary config at the repository root with `inventory.path` pointing
+   at the temp store or use absolute paths; a config under `temp/` otherwise
+   looks for `temp/plans/parity_rules.yml`.
 
    ```json
    {"version": 1, "store": "project",
@@ -316,6 +327,13 @@ reviewed store migrations before adopting the new IDs.
    Update the ledger only when a tracked row's status or references change;
    method-level work does not need a ledger row when the curated scope excludes
    methods.
+
+   To add or edit notes/references on an existing terminal row (`skipped` or
+   `intentional_divergence`), omit `status` from `patch`: terminal statuses
+   cannot be reassigned by ordinary `update`, but their notes and editable
+   references remain editable. Reconcile `divergences` (for example
+   `falsely_ported` on unmapped test rows) and test-provider warnings are
+   advisory; the gate is `status` `analyzed`/`partial` with zero diagnostics.
 
 6. When behavior and tests are complete, `verify` the checks and `complete`
    with the evidence. Any incomplete extraction fails the command; fix the
@@ -494,6 +512,10 @@ A chunk is done when:
 | `missing_signature` | the target extractor lacks the signature; keep `partial` and note it |
 | `invalid_scope` | rerun `reconcile --typed` to write a non-empty planning scope |
 | `completion_rejected` | re-verify; source or target inputs changed after the receipt |
+| `forbidden_transition` when adding docs to a terminal row | omit `status` from `patch`; update notes/references without reassigning the status |
+| `ambiguous_identity` candidates differ only by `#occ:` suffix | one legacy row covered repeated declarations; split it into identical rows per exact baseline ID in a reviewed TSV copy and rerun the full input |
+| `reconcile` shows `falsely_ported` divergences or test-provider warnings | advisory mapping signal, not an audit failure; fix with reviewed rules only when the correspondence is real |
+| `rules file not found` when using a temp store | relative rules/generated paths resolve from the config directory; place the temp config at repo root or use absolute paths |
 | stale rows after a bump | run `refresh` and `migrate`, then `stale --file stale-completion.json` |
 | audit fails after shards or vendor trees appear | declare `workflow.planning.scope`; audit then requires rows only for scoped symbols |
 | target shard fails to compile after `shards update` | fix the shard upstream and pin its fixed tag; do not downgrade the port |

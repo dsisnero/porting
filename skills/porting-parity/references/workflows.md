@@ -145,13 +145,33 @@ TSV copy. Rerun the full input; importing only pending rows over a partial resul
 would miss conflicts against earlier transfers. Do not invent baseline rows,
 guess among repeated examples or narrow scope to make the import pass.
 
+One legacy row cannot select several baseline IDs through `--import-map`. When
+`ambiguous_identity` lists candidates that are all `#occ:` variants of the same
+base ID, old discovery collapsed repeated same-name declarations (for example
+two Go `init` functions) into one row and the combined decision applies to every
+occurrence. Keep the original TSV frozen; in a reviewed TSV copy replace that
+row with one identical row per exact baseline occurrence ID (same status,
+references and notes), then rerun the complete reviewed input. Record both the
+frozen original and reviewed copy hashes in the report/plan as provenance.
+
+Relative paths in a temporary config resolve from the config file's directory.
+For a temporary store, keep the temporary config at the repository root with
+`inventory.path` pointing at the temp store (or use absolute paths), otherwise
+`plans/parity_rules.yml` and generated snapshots resolve under `temp/`. Read the
+reconcile output's `divergences` and `warnings` as advisory: unmapped test or
+helper rows commonly report `falsely_ported`, and some languages report failed
+test-provider warnings, while the gate is `status` `analyzed`/`partial` with
+zero `diagnostics`. Do not downgrade `audit` or add speculative rules just to
+clear advisory output.
+
 When every row transfers, repeat without `--dry-run` to publish the merged
 manifest. Seed a temporary store from it, run audit and reconciliation, then
 export and compare the decisions/evidence with the seed before adopting it.
 Audit may reveal stale references or a missing `documentation_refs` field on a
 documented divergence. Repair those in a reviewed working copy with actual
 rationale files; do not downgrade the status to evade the reference requirement.
-Retain the originals as provenance after switching to the store workflow.
+Retain the originals and reviewed copies as provenance after switching to the
+store workflow.
 
 ## Discovery-only languages
 
@@ -180,7 +200,10 @@ fixes rather than assuming every release or local shard pin has them.
 (`implementation`, `target_symbol`, `test`, `documentation`). `skipped` requires
 nonblank notes; `intentional_divergence` requires nonblank notes and a
 documentation reference. Both non-work statuses are terminal and omitted from
-`worklist`/`plan`:
+`worklist`/`plan`: ordinary updates cannot replace a terminal status, including
+with the same value. To add or edit notes/references on an existing `skipped` or
+`intentional_divergence` row, omit `status` from `patch`. The example below
+assigns an ordinary status:
 
 ```json
 {

@@ -93,10 +93,12 @@ methods and Java qualified names line up.
 | `intentional_divergence` | deliberate difference; requires nonblank notes and a `documentation` reference | `update` |
 
 `skipped` and `intentional_divergence` are terminal non-work states: ordinary
-updates can assign them from an ordinary status, but cannot replace them, and
-`worklist`/`plan` omit them. Retire a dropped or renamed symbol with `migrate`;
-use these statuses when the source declaration still exists but is intentionally
-not ported or behaves differently.
+updates can assign them from an ordinary status, but cannot replace them (even
+with the same value), and `worklist`/`plan` omit them. Their notes and editable
+references can still be changed by omitting `status` from the update patch.
+Retire a dropped or renamed symbol with `migrate`; use these statuses when the
+source declaration still exists but is intentionally not ported or behaves
+differently.
 
 ## References
 
